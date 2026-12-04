@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@theme {
+  --font-sans: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --color-navy: #0b1f3a;
+  --color-royal: #1d4ed8;
+  --color-emerald: #059669;
+  --color-mist: #f3f6fa;
+}
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { @apply font-sans text-slate-800 bg-white; }
