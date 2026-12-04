@@ -1,5 +1,4 @@
-# CCMS - Phase 1 (public homepage)
-Run locally: `npm install` then `npm run dev` (opens http://localhost:5173)
-Build: `npm run build`
-Deploy: push to GitHub, import the repo in Vercel (Framework: Vite). No settings needed.
-Next: Phase 2 adds Supabase (database, login, roles).
+# CCMS
+Phase 1: public homepage. Phase 2: Supabase schema (supabase/migrations), login, roles, RLS.
+Local: copy .env.example to .env, fill the two values, then `npm install` and `npm run dev`.
+Deploy: GitHub -> Vercel (add the same two env vars). Never use a service_role key in this project.
