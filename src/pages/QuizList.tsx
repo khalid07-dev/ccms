@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, quizEligibility, type DB } from "../lib/store";
 import { bnNum, todayISO } from "../lib/demo";
 import { Card, Badge, Empty, btnPrimary } from "../components/ui";
 import { Trophy } from "lucide-react";
@@ -17,31 +17,60 @@ export default function QuizList() {
   if (!session) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
   const myId = session.user.id;
+  const myName = (session.user.user_metadata as any)?.full_name || "";
   const list = db.quizzes.filter((q) => filter === "all" || q.date === filter).sort((a, b) => b.date.localeCompare(a.date));
+  const withEligibility = list.map((q) => ({ q, elig: quizEligibility(db, q, session, roles) }));
+  const hiddenCount = staff ? 0 : withEligibility.filter((x) => !x.elig.ok).length;
+  const visible = staff ? withEligibility : withEligibility.filter((x) => x.elig.ok);
+  const fmtWindow = (q: (typeof list)[number]) => {
+    if (q.start_at || q.end_at) {
+      const f = (s?: string) => (s ? new Date(s).toLocaleString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+      return `${f(q.start_at)} – ${f(q.end_at)}`;
+    }
+    return q.date;
+  };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("দৈনিক কুইজ", "Daily quiz")}</h1>
-        <div className="flex gap-2">{staff && <Link to="/quiz/new" className={btnPrimary}>{t("নতুন কুইজ তৈরি", "Create quiz")}</Link>}<Link to="/quiz/leaderboard" className="border px-4 py-2 rounded-lg bg-white">{t("র‍্যাংকিং", "Ranking")}</Link></div>
+        <div className="flex gap-2 flex-wrap">{staff && <><Link to="/quiz/new" className={btnPrimary}>{t("নতুন কুইজ তৈরি", "Create quiz")}</Link><Link to="/quiz/question-bank" className="border px-4 py-2 rounded-lg bg-white">{t("প্রশ্ন ব্যাংক", "Question bank")}</Link><Link to="/quiz/results" className="border px-4 py-2 rounded-lg bg-white">{t("ফলাফল", "Results")}</Link></>}<Link to="/quiz/leaderboard" className="border px-4 py-2 rounded-lg bg-white">{t("র‍্যাংকিং", "Ranking")}</Link></div>
       </div>
       <div className="flex gap-2 flex-wrap"><button onClick={() => setFilter("all")} className={`px-3 py-1.5 rounded-full text-sm ${filter === "all" ? "bg-navy text-white" : "bg-white border"}`}>{t("সব", "All")}</button><button onClick={() => setFilter(todayISO())} className={`px-3 py-1.5 rounded-full text-sm ${filter === todayISO() ? "bg-navy text-white" : "bg-white border"}`}>{t("আজকের", "Today")}</button></div>
       <Card>
-        {list.length ? list.map((q) => {
-          const done = db.attempts.some((a) => a.quiz_id === q.id && (a.student_id === myId || a.student_name === (session.user.user_metadata as any)?.full_name));
-          const myAttempt = db.attempts.find((a) => a.quiz_id === q.id && a.student_id === myId);
+        {visible.length ? visible.map(({ q, elig }) => {
+          const myAttempts = db.attempts.filter((a) => a.quiz_id === q.id && (a.student_id === myId || (myName && a.student_name === myName)));
+          const myAttempt = myAttempts[0];
+          const limit = q.attempt_limit ?? 1;
+          const done = myAttempts.length > 0;
           return (
             <div key={q.id} className="flex flex-wrap justify-between items-center gap-3 py-3 border-b last:border-0">
-              <div><b>{q.title}</b><p className="text-sm text-slate-500">{q.subject} · {q.date} · {bnNum(q.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(q.time_limit_min, lang)} {t("মিনিট", "min")}</p></div>
+              <div>
+                <b>{q.title}</b>
+                {q.description && <p className="text-sm text-slate-500">{q.description}</p>}
+                <p className="text-sm text-slate-500">{q.subject} · {fmtWindow(q)} · {bnNum(q.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(q.time_limit_min, lang)} {t("মিনিট", "min")}</p>
+                <p className="text-xs text-slate-500">
+                  {t("চেষ্টা:", "Attempts:")} {bnNum(myAttempts.length, lang)}/{bnNum(limit, lang)}
+                  {(q.pass_mark ?? 0) > 0 && <> · {t("পাস মার্ক:", "Pass mark:")} {bnNum(q.pass_mark ?? 0, lang)}</>}
+                  {(q.negative_mark ?? 0) > 0 && <> · {t("ভুল উত্তরে", "Wrong answer:")} −{bnNum(q.negative_mark ?? 0, lang)}</>}
+                  {q.category && q.category !== "general" && <> · {q.category}</>}
+                </p>
+                {staff && <p className="text-xs mt-1"><Badge tone={elig.ok ? "green" : "amber"}>{elig.ok ? t("শিক্ষার্থীদের জন্য খোলা", "Open to students") : elig.reason}</Badge>{q.is_active === false && <span className="ml-2"><Badge tone="red">{t("নিষ্ক্রিয়", "Inactive")}</Badge></span>}</p>}
+              </div>
               <div className="flex items-center gap-2">
                 {myAttempt && <Badge tone="green">{t("স্কোর:", "Score:")} {bnNum(myAttempt.score, lang)}/{bnNum(myAttempt.total, lang)}</Badge>}
                 {done && !myAttempt && <Badge tone="green">{t("দেওয়া হয়েছে", "Attempted")}</Badge>}
-                <Link to={`/quiz/${q.id}`} className={btnPrimary}>{myAttempt ? t("ফল দেখুন", "View result") : t("পরীক্ষা দিন", "Take quiz")}</Link>
+                {staff || elig.ok || done ? (
+                  <Link to={`/quiz/${q.id}`} className={btnPrimary}>{myAttempt ? t("ফল দেখুন", "View result") : t("পরীক্ষা দিন", "Take quiz")}</Link>
+                ) : (
+                  <span className="text-xs text-slate-400 px-2">{elig.reason}</span>
+                )}
               </div>
             </div>
           );
         }) : <Empty text={t("কোনো কুইজ নেই। শিক্ষক নতুন কুইজ তৈরি করলে এখানে দেখা যাবে।", "No quizzes yet.")} />}
       </Card>
-      <p className="text-sm text-slate-500">{t("নিয়ম: একটি কুইজ একজন শিক্ষার্থী একদিনে একবারই দিতে পারবে। সময় শেষ হলে উত্তর নিজে থেকেই জমা হবে।", "Rule: one attempt per student per quiz. When time runs out, answers auto-submit.")}</p>
+      {hiddenCount > 0 && <p className="text-sm text-slate-500">{bnNum(hiddenCount, lang)} {t("টি কুইজ আপনার ব্যাচের জন্য নয় / সময় শেষ — তাই তালিকায় দেখানো হয়নি।", "quizzes are not for your batch / time has ended, so they are hidden from this list.")}</p>}
+      <p className="text-sm text-slate-500">{t("নিয়ম: একটি কুইজ একজন শিক্ষার্থী নির্দিষ্ট সংখ্যকবারই দিতে পারবে। সময় শেষ হলে উত্তর নিজে থেকেই জমা হবে। নম্বর সার্ভারে হিসাব হয়।", "Rule: a student may take a quiz only up to its attempt limit. When time runs out, answers auto-submit. Scoring happens on the server.")}</p>
     </div>
   );
 }

@@ -1,0 +1,144 @@
+import { supabase } from "./supabase";
+
+// Per-area permissions for an `admin` (not super_admin). A super_admin is
+// never limited by these flags — see canPerm().
+export type PermKey =
+  | "can_students"
+  | "can_teachers"
+  | "can_courses"
+  | "can_fees"
+  | "can_quiz"
+  | "can_content"
+  | "can_routine"
+  | "can_reports";
+
+export type AdminPerms = Record<PermKey, boolean>;
+
+export const PERM_KEYS: PermKey[] = [
+  "can_students",
+  "can_teachers",
+  "can_courses",
+  "can_fees",
+  "can_quiz",
+  "can_content",
+  "can_routine",
+  "can_reports",
+];
+
+export const PERM_LABELS: Record<PermKey, { bn: string; en: string }> = {
+  can_students: { bn: "শিক্ষার্থী", en: "Students" },
+  can_teachers: { bn: "শিক্ষক", en: "Teachers" },
+  can_courses: { bn: "কোর্স", en: "Courses" },
+  can_fees: { bn: "ফি", en: "Fees" },
+  can_quiz: { bn: "কুইজ", en: "Quiz" },
+  can_content: { bn: "কনটেন্ট", en: "Content" },
+  can_routine: { bn: "রুটিন", en: "Routine" },
+  can_reports: { bn: "রিপোর্ট", en: "Reports" },
+};
+
+export const DEFAULT_ADMIN_PERMS: AdminPerms = {
+  can_students: true,
+  can_teachers: true,
+  can_courses: true,
+  can_fees: true,
+  can_quiz: true,
+  can_content: true,
+  can_routine: true,
+  can_reports: true,
+};
+
+// Normalise a raw jsonb permissions value: missing keys fall back to true
+// (an admin created before a key existed keeps access to that area).
+export function normalizePerms(raw: unknown): AdminPerms {
+  const out = { ...DEFAULT_ADMIN_PERMS };
+  if (raw && typeof raw === "object") {
+    for (const k of PERM_KEYS) {
+      const v = (raw as Record<string, unknown>)[k];
+      if (typeof v === "boolean") out[k] = v;
+    }
+  }
+  return out;
+}
+
+// Load one admin's permissions from the `admins` table (Supabase-first).
+// Returns null when Supabase is not configured, the row is missing, or the
+// read fails (e.g. RLS) — callers treat null as "default full admin perms".
+export async function loadAdminPerms(email: string | null | undefined): Promise<AdminPerms | null> {
+  if (!supabase || !email) return null;
+  const { data, error } = await supabase
+    .from("admins")
+    .select("permissions")
+    .eq("email", email.toLowerCase())
+    .single();
+  if (error || !data) return null;
+  return normalizePerms((data as { permissions?: unknown }).permissions);
+}
+
+export type RoleLike = string;
+
+// ---------------------------------------------------------------------------
+// Admin rows (shared by the Admins and Permissions pages)
+// ---------------------------------------------------------------------------
+export interface AdminRow {
+  id: string;
+  user_id?: string | null;
+  email: string;
+  full_name?: string | null;
+  permissions: AdminPerms;
+  // True when this email's auth user also holds the super_admin role.
+  // Such rows are never editable/revocable from the UI (and the SQL
+  // functions refuse them too).
+  is_super_admin?: boolean;
+}
+
+export const DEMO_ADMINS_KEY = "ccms_admins_v1";
+
+// Supabase-first list of admins; falls back to the local demo list when
+// Supabase is not configured or the read fails.
+export async function loadAdminRows(): Promise<AdminRow[]> {
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("admins")
+      .select("id, user_id, email, full_name, permissions")
+      .order("created_at", { ascending: true });
+    if (!error && data) {
+      // Super_admin user ids (readable by super_admin via user_roles RLS).
+      let superIds = new Set<string>();
+      const { data: sr } = await supabase
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "super_admin");
+      if (sr) superIds = new Set(sr.map((r) => String(r.user_id)));
+      return (data as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id),
+        user_id: (r.user_id as string | null) ?? null,
+        email: String(r.email),
+        full_name: (r.full_name as string | null) ?? null,
+        permissions: normalizePerms(r.permissions),
+        is_super_admin: r.user_id ? superIds.has(String(r.user_id)) : false,
+      }));
+    }
+  }
+  try {
+    const raw = localStorage.getItem(DEMO_ADMINS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as AdminRow[];
+    return Array.isArray(parsed) ? parsed.map((r) => ({ ...r, permissions: normalizePerms(r.permissions) })) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDemoAdminRows(rows: AdminRow[]): void {
+  try {
+    localStorage.setItem(DEMO_ADMINS_KEY, JSON.stringify(rows));
+  } catch {
+    /* ignore */
+  }
+}
+export function canPerm(perms: AdminPerms | null, key: PermKey, roles: RoleLike[]): boolean {
+  if (roles.includes("super_admin")) return true;
+  if (!roles.includes("admin")) return false;
+  if (!perms) return DEFAULT_ADMIN_PERMS[key];
+  return perms[key] ?? true;
+}

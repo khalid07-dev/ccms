@@ -1,0 +1,222 @@
+// Dynamic CMS data layer (Phase C part 3).
+// Supabase-first, localStorage fallback — every function never throws, so the
+// public homepage and the CMS admin keep working even before migration 011
+// is applied or when Supabase is not configured.
+import { supabase, isConfigured } from "./supabase";
+
+export type WebsiteContent = {
+  id: string;
+  section: string;
+  title: string;
+  body?: string | null;
+  image_url?: string | null;
+  link_url?: string | null;
+  sort_order: number;
+  is_published: boolean;
+};
+
+export type Testimonial = {
+  id: string;
+  student_name: string;
+  course?: string | null;
+  review_text: string;
+  rating: number;
+  photo_url?: string | null;
+  is_published: boolean;
+};
+
+const CONTENTS_KEY = "ccms_cms_contents_v1";
+const TESTIMONIALS_KEY = "ccms_testimonials_v1";
+const CMS_BUCKET = "cms-images";
+
+function localUid(): string {
+  return "cms-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function readLocal<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal<T>(key: string, items: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Storage full / unavailable — the in-memory state still shows the change.
+  }
+}
+
+function sortContents(rows: WebsiteContent[]): WebsiteContent[] {
+  return [...rows].sort(
+    (a, b) => a.section.localeCompare(b.section) || a.sort_order - b.sort_order
+  );
+}
+
+function rowToContent(r: Record<string, unknown>): WebsiteContent {
+  return {
+    id: String(r.id),
+    section: String(r.section ?? ""),
+    title: String(r.title ?? ""),
+    body: (r.body as string | null) ?? null,
+    image_url: (r.image_url as string | null) ?? null,
+    link_url: (r.link_url as string | null) ?? null,
+    sort_order: Number(r.sort_order ?? 0),
+    is_published: r.is_published !== false,
+  };
+}
+
+function rowToTestimonial(r: Record<string, unknown>): Testimonial {
+  return {
+    id: String(r.id),
+    student_name: String(r.student_name ?? ""),
+    course: (r.course as string | null) ?? null,
+    review_text: String(r.review_text ?? ""),
+    rating: Math.min(5, Math.max(1, Number(r.rating ?? 5) || 5)),
+    photo_url: (r.photo_url as string | null) ?? null,
+    is_published: r.is_published !== false,
+  };
+}
+
+export async function loadCMSContents(): Promise<WebsiteContent[]> {
+  if (isConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("website_contents")
+        .select("*")
+        .order("section", { ascending: true })
+        .order("sort_order", { ascending: true });
+      if (!error && data) return sortContents(data.map((r) => rowToContent(r as Record<string, unknown>)));
+    } catch {
+      // Table missing / network down — fall through to localStorage.
+    }
+  }
+  return sortContents(readLocal<WebsiteContent>(CONTENTS_KEY));
+}
+
+export async function loadTestimonials(): Promise<Testimonial[]> {
+  if (isConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("testimonials")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (!error && data) return data.map((r) => rowToTestimonial(r as Record<string, unknown>));
+    } catch {
+      // Table missing / network down — fall through to localStorage.
+    }
+  }
+  return readLocal<Testimonial>(TESTIMONIALS_KEY);
+}
+
+type ContentInput = Omit<WebsiteContent, "id"> & { id?: string };
+
+export async function saveCMSContent(item: ContentInput): Promise<WebsiteContent> {
+  const saved: WebsiteContent = { ...item, id: item.id ?? localUid() };
+  if (isConfigured && supabase) {
+    try {
+      const payload = {
+        section: saved.section,
+        title: saved.title,
+        body: saved.body ?? null,
+        image_url: saved.image_url ?? null,
+        link_url: saved.link_url ?? null,
+        sort_order: saved.sort_order,
+        is_published: saved.is_published,
+      };
+      const res = item.id
+        ? await supabase.from("website_contents").update(payload).eq("id", item.id).select().single()
+        : await supabase.from("website_contents").insert(payload).select().single();
+      if (!res.error && res.data) return rowToContent(res.data as Record<string, unknown>);
+    } catch {
+      // Supabase failed — fall through to localStorage.
+    }
+  }
+  const items = readLocal<WebsiteContent>(CONTENTS_KEY);
+  const idx = items.findIndex((c) => c.id === saved.id);
+  if (idx >= 0) items[idx] = saved;
+  else items.push(saved);
+  writeLocal(CONTENTS_KEY, items);
+  return saved;
+}
+
+export async function deleteCMSContent(id: string): Promise<void> {
+  if (isConfigured && supabase) {
+    try {
+      const { error } = await supabase.from("website_contents").delete().eq("id", id);
+      if (!error) return;
+    } catch {
+      // Fall through to localStorage.
+    }
+  }
+  writeLocal(CONTENTS_KEY, readLocal<WebsiteContent>(CONTENTS_KEY).filter((c) => c.id !== id));
+}
+
+type TestimonialInput = Omit<Testimonial, "id"> & { id?: string };
+
+export async function saveTestimonial(item: TestimonialInput): Promise<Testimonial> {
+  const saved: Testimonial = { ...item, id: item.id ?? localUid() };
+  if (isConfigured && supabase) {
+    try {
+      const payload = {
+        student_name: saved.student_name,
+        course: saved.course ?? null,
+        review_text: saved.review_text,
+        rating: saved.rating,
+        photo_url: saved.photo_url ?? null,
+        is_published: saved.is_published,
+      };
+      const res = item.id
+        ? await supabase.from("testimonials").update(payload).eq("id", item.id).select().single()
+        : await supabase.from("testimonials").insert(payload).select().single();
+      if (!res.error && res.data) return rowToTestimonial(res.data as Record<string, unknown>);
+    } catch {
+      // Supabase failed — fall through to localStorage.
+    }
+  }
+  const items = readLocal<Testimonial>(TESTIMONIALS_KEY);
+  const idx = items.findIndex((t) => t.id === saved.id);
+  if (idx >= 0) items[idx] = saved;
+  else items.unshift(saved);
+  writeLocal(TESTIMONIALS_KEY, items);
+  return saved;
+}
+
+export async function deleteTestimonial(id: string): Promise<void> {
+  if (isConfigured && supabase) {
+    try {
+      const { error } = await supabase.from("testimonials").delete().eq("id", id);
+      if (!error) return;
+    } catch {
+      // Fall through to localStorage.
+    }
+  }
+  writeLocal(TESTIMONIALS_KEY, readLocal<Testimonial>(TESTIMONIALS_KEY).filter((t) => t.id !== id));
+}
+
+// Upload an image to the 'cms-images' Storage bucket and return its public
+// URL. Returns null when Supabase is not configured, the bucket does not
+// exist, or the upload fails — the caller then falls back to the image URL
+// field instead. The bucket must be created (public) in the Supabase
+// dashboard; migration 011 deliberately does not create it.
+export async function uploadCMSImage(file: File): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await supabase.storage.from(CMS_BUCKET).upload(path, file, {
+      cacheControl: "3600",
+      upsert: false,
+    });
+    if (error) return null;
+    const { data } = supabase.storage.from(CMS_BUCKET).getPublicUrl(path);
+    return data?.publicUrl ?? null;
+  } catch {
+    return null;
+  }
+}

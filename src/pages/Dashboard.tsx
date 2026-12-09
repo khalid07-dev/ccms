@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Users, BookOpen, UserPlus, Wallet, Trophy, ClipboardCheck } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
+import { isStaffRole } from "../components/Layout";
 import { getDB, loadFromSupabase, leaderboard, type DB } from "../lib/store";
 import { bdt, bnNum, todayISO } from "../lib/demo";
 import { Card, Badge, Reveal } from "../components/ui";
@@ -19,7 +20,51 @@ export default function Dashboard() {
   const collected = db.payments.reduce((s, p) => s + p.amount, 0);
   const todayQuiz = db.quizzes.filter((q) => q.date === todayISO());
   const top = leaderboard(db, "", todayISO()).slice(0, 5);
-  const stats = [
+
+  // ---- Student self-scoping (RBAC) -----------------------------------------
+  // A student-only user sees ONLY their own numbers — never global totals.
+  // Matched by login email first, then via their admission application.
+  const studentOnly = roles.includes("student") && !isStaffRole(roles);
+  const own = (() => {
+    if (!studentOnly) return null;
+    const em = session.user.email?.toLowerCase();
+    let s = em ? db.students.find((x) => x.email?.toLowerCase() === em) : undefined;
+    if (!s && em) {
+      const adm = db.admissions.find((a) => a.email?.toLowerCase() === em);
+      if (adm) s = db.students.find((x) => x.admission_id === adm.id || x.mobile === adm.mobile);
+    }
+    if (!s) return null;
+    const myEnroll = (db.enrollments || []).filter((e) => e.student_id === s!.id && e.status === "active");
+    const batchIds = new Set([s.batch_id, ...myEnroll.map((e) => e.batch_id)].filter(Boolean) as string[]);
+    const courseIds = new Set(myEnroll.map((e) => e.course_id));
+    batchIds.forEach((bid) => { const b = db.batches.find((x) => x.id === bid); if (b) courseIds.add(b.course_id); });
+    const myPayments = db.payments.filter((p) => p.student_id === s!.id);
+    const paid = myPayments.reduce((a, p) => a + p.amount, 0);
+    const due = [...courseIds].reduce((a, cid) => {
+      const fee = (db.fees || []).filter((f) => f.course_id === cid).reduce((x, f) => x + f.amount, 0);
+      const course = db.courses.find((c) => c.id === cid);
+      return a + (fee || (course ? (course.discounted_fee ?? course.fee) : 0));
+    }, 0);
+    const att = db.attendance.filter((a) => a.student_id === s!.id);
+    const attPct = att.length ? Math.round((att.filter((a) => a.status !== "absent").length / att.length) * 100) : 0;
+    const attempts = db.attempts.filter((a) => a.student_id === s!.id).length;
+    // Upcoming routines this week (Saturday-first week): published classes
+    // for my batches on today or a later weekday.
+    const daysOrder = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+    const todayIdx = daysOrder.indexOf(daysOrder[(new Date().getDay() + 1) % 7]);
+    const upcomingRoutines = db.classRoutines.filter((r) =>
+      batchIds.has(r.batch_id) && r.status === "published" && daysOrder.indexOf(r.day_of_week) >= todayIdx).length;
+    const myCourses = [...courseIds].map((cid) => db.courses.find((c) => c.id === cid)).filter(Boolean);
+    return { student: s, batchIds, courseIds, paid, due, attPct, attempts, upcomingRoutines, myCourses };
+  })();
+
+  const ownStats = own ? [
+    { icon: BookOpen, label: t("আমার কোর্স", "My courses"), value: bnNum(own.courseIds.size, lang), tone: "bg-blue-100 text-blue-700" },
+    { icon: ClipboardCheck, label: t("আমার উপস্থিতি", "My attendance"), value: bnNum(own.attPct, lang) + "%", tone: "bg-emerald-100 text-emerald-700" },
+    { icon: Wallet, label: t("আমার ফি (পরিশোধ / বাকি)", "My fees (paid / due)"), value: `${bdt(own.paid, lang)} / ${bdt(Math.max(0, own.due - own.paid), lang)}`, tone: "bg-violet-100 text-violet-700" },
+    { icon: Trophy, label: t("আমার কুইজ প্রচেষ্টা", "My quiz attempts"), value: bnNum(own.attempts, lang), tone: "bg-amber-100 text-amber-700" },
+  ] : [];
+  const stats = studentOnly ? ownStats : [
     { icon: Users, label: t("মোট শিক্ষার্থী", "Total students"), value: bnNum(db.students.length, lang), tone: "bg-blue-100 text-blue-700" },
     { icon: BookOpen, label: t("কোর্স", "Courses"), value: bnNum(db.courses.length, lang), tone: "bg-emerald-100 text-emerald-700" },
     { icon: UserPlus, label: t("অপেক্ষমাণ ভর্তি", "Pending admissions"), value: bnNum(pending, lang), tone: "bg-amber-100 text-amber-700" },
@@ -58,8 +103,26 @@ export default function Dashboard() {
           </motion.div>
         ))}
       </div>
-      {/* Student statistics — Phase A */}
-      <Reveal><Card>
+      {studentOnly && !own && (
+        <Reveal><Card>
+          <p className="text-sm text-slate-600">{t("apnar student profile ekhono link kora hoyni — admin er sathe jogajog korun", "Your student profile is not linked yet — please contact an admin.")}</p>
+        </Card></Reveal>
+      )}
+      {studentOnly && own && (
+        <Reveal><Card>
+          <h2 className="font-bold text-navy mb-3">{t("আমার কোর্স ও ব্যাচ", "My courses & batches")}</h2>
+          {own.myCourses.length ? own.myCourses.map((c) => (
+            <p key={c!.id} className="text-sm py-1 border-b last:border-0">
+              <b>{lang === "bn" ? c!.title_bn : c!.title_en}</b>
+              {[...own.batchIds].map((bid) => db.batches.find((b) => b.id === bid && b.course_id === c!.id)?.name).filter(Boolean).map((n) => ` · ${n}`).join("")}
+            </p>
+          )) : <p className="text-sm text-slate-500">{t("কোনো কোর্সে ভর্তি নেই।", "Not enrolled in any course.")}</p>}
+          <p className="text-sm text-slate-500 mt-3">{t("এই সপ্তাহে আসন্ন ক্লাস:", "Upcoming classes this week:")} <b>{bnNum(own.upcomingRoutines, lang)}</b></p>
+          <Link to="/students" className="text-royal text-sm font-medium inline-block mt-2">{t("আমার প্রোফাইল দেখুন →", "View my profile →")}</Link>
+        </Card></Reveal>
+      )}
+      {/* Student statistics — Phase A (staff only) */}
+      {!studentOnly && <Reveal><Card>
         <h2 className="font-bold text-navy mb-4">{t("শিক্ষার্থী পরিসংখ্যান", "Student statistics")}</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {studentStats.map((s) => (
@@ -92,7 +155,7 @@ export default function Dashboard() {
           </div>
         </div>
         <Link to="/students" className="text-royal text-sm font-medium inline-block mt-4">{t("সব শিক্ষার্থী দেখুন →", "View all students →")}</Link>
-      </Card></Reveal>
+      </Card></Reveal>}
       <div className="grid md:grid-cols-2 gap-4">
         <Reveal><Card>
           <h2 className="font-bold text-navy mb-3">{t("আজকের কুইজ", "Today's quiz")}</h2>
@@ -112,7 +175,7 @@ export default function Dashboard() {
           <Link to="/quiz/leaderboard" className="text-royal text-sm font-medium">{t("পূর্ণ র‍্যাংকিং দেখুন →", "Full ranking →")}</Link>
         </Card></Reveal>
       </div>
-      <Reveal><Card>
+      {!studentOnly && <Reveal><Card>
         <h2 className="font-bold text-navy mb-3">{t("সাম্প্রতিক ভর্তি আবেদন", "Recent admissions")}</h2>
         {db.admissions.slice(0, 5).map((a) => (
           <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b last:border-0 text-sm">
@@ -124,7 +187,7 @@ export default function Dashboard() {
           <Link to="/admissions" className="bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("ভর্তি দেখুন", "View admissions")}</Link>
           <Link to="/attendance" className="border px-4 py-2 rounded-lg text-sm flex items-center gap-1"><ClipboardCheck size={16} /> {t("উপস্থিতি", "Attendance")}</Link>
         </div>
-      </Card></Reveal>
+      </Card></Reveal>}
     </div>
   );
 }

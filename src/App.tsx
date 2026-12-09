@@ -22,6 +22,12 @@ import QuizList from "./pages/QuizList";
 import QuizCreate from "./pages/QuizCreate";
 import QuizTake from "./pages/QuizTake";
 import QuizLeaderboard from "./pages/QuizLeaderboard";
+import Admins from "./pages/Admins";
+import Permissions from "./pages/Permissions";
+import CMS from "./pages/CMS";
+import Finance from "./pages/Finance";
+import QuestionBank from "./pages/QuestionBank";
+import QuizResults from "./pages/QuizResults";
 
 export default function App() {
   return (
@@ -45,8 +51,14 @@ export default function App() {
               <Route path="/fees" element={<Fees />} />
               <Route path="/quiz" element={<QuizList />} />
               <Route path="/quiz/new" element={<QuizCreate />} />
+              <Route path="/quiz/question-bank" element={<QuestionBank />} />
+              <Route path="/quiz/results" element={<QuizResults />} />
               <Route path="/quiz/leaderboard" element={<QuizLeaderboard />} />
               <Route path="/quiz/:id" element={<QuizTake />} />
+              <Route path="/admins" element={<Admins />} />
+              <Route path="/permissions" element={<Permissions />} />
+              <Route path="/cms" element={<CMS />} />
+              <Route path="/finance" element={<Finance />} />
               <Route path="/materials" element={<Materials />} />
               <Route path="/notices" element={<Notices />} />
               <Route path="/reports" element={<Reports />} />

@@ -1,7 +1,8 @@
 // Data layer: Supabase when configured, demo (localStorage) otherwise.
 // Writes try Supabase first, then fall back to demo so the app always works.
 import { supabase, isConfigured } from "./supabase";
-import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine } from "./demo";
+import type { Session } from "@supabase/supabase-js";
+import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem } from "./demo";
 export { resetDemo };
 
 export type { DB };
@@ -31,7 +32,13 @@ export async function loadFromSupabase(): Promise<DB | null> {
     // Quizzes (002) + settings, if those tables exist
     const q = await supabase.from("quizzes").select("*, quiz_questions(*)").order("date", { ascending: false }).limit(50);
     if (!q.error && q.data?.length) {
-      d.quizzes = q.data.map((x: any) => ({ id: x.id, title: x.title, subject: x.subject, batch_id: x.batch_id || "", date: x.quiz_date, time_limit_min: x.time_limit_min, questions: (x.quiz_questions || []).sort((a: any, b: any) => a.order_no - b.order_no).map((qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks })) }));
+      d.quizzes = q.data.map((x: any) => ({ id: x.id, title: x.title, subject: x.subject, batch_id: x.batch_id || "", date: x.quiz_date, time_limit_min: x.time_limit_min, questions: (x.quiz_questions || []).sort((a: any, b: any) => a.order_no - b.order_no).map((qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks })), description: x.description || undefined, category: x.category || "general", start_at: x.start_at || undefined, end_at: x.end_at || undefined, attempt_limit: x.attempt_limit ?? 1, negative_mark: Number(x.negative_mark ?? 0), pass_mark: Number(x.pass_mark ?? 0), is_active: x.is_active !== false }));
+    }
+    // Question bank (010) — best-effort; skip silently if the table/migration
+    // does not exist yet. Only replace when the query succeeds.
+    const qb = await supabase.from("question_bank").select("*").order("created_at", { ascending: false }).limit(500);
+    if (!qb.error && qb.data) {
+      d.questionBank = qb.data.map((r: any) => ({ id: r.id, subject: r.subject || "", category: r.category || "", question_text: r.question_text, options: Array.isArray(r.options) ? r.options : [], correct_index: r.correct_index ?? 0, marks: r.marks ?? 1 }));
     }
     // Academic years + enrollments (005), if those tables exist
     const [ay, en] = await Promise.all([
@@ -40,6 +47,16 @@ export async function loadFromSupabase(): Promise<DB | null> {
     ]);
     if (!ay.error && ay.data?.length) d.academicYears = ay.data.map((y: any) => ({ id: y.id, name: y.name, start_date: y.start_date || "", end_date: y.end_date || "", is_current: !!y.is_current }));
     if (!en.error && en.data?.length) d.enrollments = en.data.map((e: any) => ({ id: e.id, student_id: e.student_id, batch_id: e.batch_id, course_id: e.course_id, academic_year_id: e.academic_year_id || "", enrolled_at: (e.enrolled_at || "").slice(0, 10), status: e.status || "active" }));
+    // Phase C (009-012) — payments, fee structures, expenses: best-effort,
+    // only replace local arrays when the query succeeds AND returns rows.
+    const [pays, feeS, exps] = await Promise.all([
+      supabase.from("payments").select("*").order("paid_at", { ascending: false }).limit(500),
+      supabase.from("fee_structures").select("*").limit(200),
+      supabase.from("expenses").select("*").order("expense_date", { ascending: false }).limit(500),
+    ]);
+    if (!pays.error && pays.data?.length) d.payments = pays.data.map((p: any) => ({ id: p.id, student_id: p.student_id, amount: Number(p.amount), method: p.method, date: (p.paid_at || "").slice(0, 10), receipt_no: p.receipt_no || "", note: p.note || undefined, transaction_id: p.transaction_id || undefined, installment_no: p.installment_no ?? undefined, total_installments: p.total_installments ?? undefined, status: p.status || undefined }));
+    if (!feeS.error && feeS.data?.length) d.fees = feeS.data.map((f: any) => ({ id: f.id, course_id: f.course_id, amount: Number(f.amount), label: f.label }));
+    if (!exps.error && exps.data?.length) (d as any).expenses = exps.data.map((e: any) => ({ id: e.id, title: e.title, category: e.category, amount: Number(e.amount), date: (e.expense_date || "").slice(0, 10), method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined }));
     const s = await supabase.from("website_settings").select("*");
     if (!s.error && s.data?.length) {
       const m: any = {}; s.data.forEach((r: any) => (m[r.key] = r.value));
@@ -106,12 +123,85 @@ export async function approveAdmissionRPC(admissionId: string): Promise<boolean>
 export async function saveQuizToSupabase(quiz: any): Promise<boolean> {
   if (!isConfigured || !supabase) return false;
   try {
-    const { data, error } = await supabase.from("quizzes").insert({ title: quiz.title, subject: quiz.subject, batch_id: quiz.batch_id || null, quiz_date: quiz.date, time_limit_min: quiz.time_limit_min }).select("id").single();
+    // Full payload (010 columns). If the 010 migration has not been run yet
+    // the insert fails on the unknown columns — retry with the base payload.
+    const full: any = { title: quiz.title, subject: quiz.subject, batch_id: quiz.batch_id || null, quiz_date: quiz.date, time_limit_min: quiz.time_limit_min, description: quiz.description || null, category: quiz.category || "general", start_at: quiz.start_at || null, end_at: quiz.end_at || null, attempt_limit: quiz.attempt_limit ?? 1, negative_mark: quiz.negative_mark ?? 0, pass_mark: quiz.pass_mark ?? 0, is_active: quiz.is_active !== false };
+    const base: any = { title: quiz.title, subject: quiz.subject, batch_id: quiz.batch_id || null, quiz_date: quiz.date, time_limit_min: quiz.time_limit_min };
+    let res = await supabase.from("quizzes").insert(full).select("id").single();
+    if (res.error) res = await supabase.from("quizzes").insert(base).select("id").single();
+    const { data, error } = res;
     if (error || !data) return false;
     const rows = quiz.questions.map((q: any, i: number) => ({ quiz_id: data.id, question_text: q.q, options: q.options, correct_index: q.answer, marks: q.marks, order_no: i + 1 }));
     const r2 = await supabase.from("quiz_questions").insert(rows);
     return !r2.error;
   } catch { return false; }
+}
+
+// ---- Phase C part 2: question bank + secure scoring -------------------------
+export async function saveQuestionBankItemToSupabase(item: QuestionBankItem): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { subject: item.subject || null, category: item.category || null, question_text: item.question_text, options: item.options, correct_index: item.correct_index, marks: item.marks };
+    let res;
+    if (item.id && isUuid(item.id)) {
+      res = await supabase.from("question_bank").update(payload).eq("id", item.id).select("id").single();
+    } else {
+      res = await supabase.from("question_bank").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteQuestionBankItemFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("question_bank").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export interface SecureQuizResult { score: number; total: number; correct: number; total_q: number; passed: boolean; }
+
+/** Server-side scoring via the 010 RPC. Sends selected indexes only — the
+ *  client never scores from (or reveals) the answer key. Returns null when
+ *  Supabase/RPC is unavailable or the server rejects the attempt, so the
+ *  caller can fall back to the legacy client-scored path. */
+export async function submitQuizAttemptSecure(quizId: string, answers: number[]): Promise<SecureQuizResult | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("submit_quiz_attempt", { p_quiz_id: quizId, p_answers: answers });
+    if (error || !data) return null;
+    const r: any = data;
+    return { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed };
+  } catch { return null; }
+}
+
+/** App-side eligibility mirror of the server rules in 010. Staff always ok.
+ *  A student must be active + enrolled in the quiz batch (via enrollments or
+ *  the student record), the quiz must be active and inside its time window,
+ *  and attempts used must be below attempt_limit. */
+export function quizEligibility(db: DB, quiz: Quiz, session: Session | null, roles: string[]): { ok: boolean; reason: string } {
+  const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
+  if (staff) return { ok: true, reason: "" };
+  if (!session) return { ok: false, reason: "এই কুইজ দিতে লগইন করুন।" };
+  if (quiz.is_active === false) return { ok: false, reason: "কুইজটি এখন সক্রিয় নয়।" };
+  const now = new Date();
+  if (quiz.start_at && now < new Date(quiz.start_at)) return { ok: false, reason: "কুইজটি এখনো শুরু হয়নি।" };
+  if (quiz.end_at && now > new Date(quiz.end_at)) return { ok: false, reason: "কুইজের সময় শেষ হয়ে গেছে।" };
+  const email = (session.user.email || "").toLowerCase();
+  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
+  const student = db.students.find((s) => (s.email && s.email.toLowerCase() === email) || (fullName && s.full_name === fullName));
+  if (!student || student.status !== "active") return { ok: false, reason: "আপনার ভর্তি তথ্য পাওয়া যায়নি — এই কুইজটি আপনার জন্য নয়।" };
+  if (quiz.batch_id) {
+    const enrolled = db.enrollments.some((e) => e.student_id === student.id && e.batch_id === quiz.batch_id && e.status === "active")
+      || (student.batch_id === quiz.batch_id);
+    if (!enrolled) return { ok: false, reason: "এই কুইজটি আপনার ব্যাচের জন্য নয়।" };
+  }
+  const limit = quiz.attempt_limit ?? 1;
+  const used = db.attempts.filter((a) => a.quiz_id === quiz.id && (a.student_id === session.user.id || a.student_id === student.id || (fullName && a.student_name === fullName))).length;
+  if (used >= limit) return { ok: false, reason: `আপনি এই কুইজটি ইতিমধ্যে ${limit} বার দিয়েছেন।` };
+  return { ok: true, reason: "" };
 }
 
 export async function saveAttemptToSupabase(attempt: any, answers: number[]): Promise<boolean> {

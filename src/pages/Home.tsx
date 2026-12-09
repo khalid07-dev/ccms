@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
 import { getDB } from "../lib/store";
+import { loadCMSContents, loadTestimonials, type WebsiteContent, type Testimonial } from "../lib/cms";
 
 type Lang = "bn" | "en";
 
@@ -59,13 +60,51 @@ export default function Home() {
   const heroEn = settings.hero_en.replace(/Contest Coaching Center/gi, "Contest").replace(/কনটেস্ট কোচিং সেন্টার/g, "কনটেস্ট");
   const links = [["#courses", t("কোর্স", "Courses")], ["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("দৈনিক কুইজ", "Daily Quiz")], ["#faq", t("জিজ্ঞাসা", "FAQ")], ["#contact", t("যোগাযোগ", "Contact")]];
 
+  // Dynamic CMS content (migration 011). Only published rows render; when
+  // there are no CMS rows at all the page looks exactly as before.
+  const [cmsContents, setCmsContents] = useState<WebsiteContent[]>([]);
+  const [cmsTestimonials, setCmsTestimonials] = useState<Testimonial[]>([]);
   useEffect(() => {
-    const id = setInterval(() => setSlide((s) => (s + 1) % SLIDES.length), 5000);
-    return () => clearInterval(id);
+    loadCMSContents().then(setCmsContents);
+    loadTestimonials().then(setCmsTestimonials);
   }, []);
+  const published = cmsContents.filter((c) => c.is_published);
+  const bySection = (s: string) => published.filter((c) => c.section === s).sort((a, b) => a.sort_order - b.sort_order);
+  const heroContent = bySection("hero")[0];
+  const announcements = bySection("announcement");
+  const aboutContent = bySection("about")[0];
+  const galleryItems = bySection("gallery");
+  const cmsFaqs = bySection("faq");
+  const publishedTestimonials = cmsTestimonials.filter((x) => x.is_published);
+  // A published hero row overrides the headline, subtext and banner image;
+  // otherwise the built-in slider and settings headline stay as before.
+  const slides = heroContent?.image_url ? [heroContent.image_url] : SLIDES;
+  const heroTitle = heroContent ? heroContent.title : t(heroBn, heroEn);
+  const heroSub = heroContent?.body
+    ? heroContent.body
+    : t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতির জন্য বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল — Dream big, win your campus.", "University admission preparation with specialized instruction, an extensive testing series and individualized strategies — Dream big, win your campus.");
+  // Published CMS FAQ rows replace the built-in FAQ; otherwise it is unchanged.
+  const faqItems = cmsFaqs.length
+    ? cmsFaqs.map((f) => ({ q: [f.title, f.title], a: [f.body ?? "", f.body ?? ""] }))
+    : faqs;
+
+  useEffect(() => {
+    const id = setInterval(() => setSlide((s) => (s + 1) % slides.length), 5000);
+    return () => clearInterval(id);
+  }, [slides.length]);
 
   return (
     <div>
+      {/* CMS announcement bar — only when published announcement rows exist */}
+      {announcements.length > 0 && (
+        <div className="bg-amber-400 text-navy text-sm">
+          <div className="max-w-6xl mx-auto px-4 py-2 flex flex-wrap gap-x-6 gap-y-1">
+            {announcements.map((a) => (
+              <span key={a.id}><b>{a.title}</b>{a.body ? ` — ${a.body}` : ""}</span>
+            ))}
+          </div>
+        </div>
+      )}
       <header className="sticky top-0 z-50 bg-white/90 backdrop-blur border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <a href="#" className="flex items-center gap-2 font-bold text-navy text-lg">
@@ -94,14 +133,14 @@ export default function Home() {
       <section className="relative bg-navy overflow-hidden">
         <div className="relative aspect-[16/9] md:aspect-[21/9] max-h-[560px] w-full">
           <AnimatePresence mode="wait">
-            <motion.img key={slide} src={SLIDES[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
+            <motion.img key={slide} src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
           </AnimatePresence>
           <div className="absolute inset-x-0 bottom-0 h-[62%] md:h-[55%] bg-gradient-to-t from-black/75 via-black/25 to-transparent pointer-events-none" />
           <div className="absolute inset-x-0 bottom-0">
             <div className="max-w-6xl mx-auto px-4 pb-10 md:pb-16 text-white">
               <motion.div key={"cap" + slide} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-                <h1 className="text-2xl md:text-5xl font-bold leading-tight drop-shadow-md">{t(heroBn, heroEn)}</h1>
-                <p className="mt-2 md:mt-3 text-sm md:text-base text-slate-100 max-w-xl leading-relaxed drop-shadow">{t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতির জন্য বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল — Dream big, win your campus.", "University admission preparation with specialized instruction, an extensive testing series and individualized strategies — Dream big, win your campus.")}</p>
+                <h1 className="text-2xl md:text-5xl font-bold leading-tight drop-shadow-md">{heroTitle}</h1>
+                <p className="mt-2 md:mt-3 text-sm md:text-base text-slate-100 max-w-xl leading-relaxed drop-shadow">{heroSub}</p>
                 <div className="mt-4 md:mt-6 flex gap-2 md:gap-3 flex-wrap">
                   <a href="/admission" className="bg-emerald text-white px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow">{t("ভর্তি হোন", "Enroll now")}</a>
                   <a href="/quiz" className="bg-white text-navy px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow">{t("দৈনিক কুইজ", "Daily quiz")}</a>
@@ -110,10 +149,10 @@ export default function Home() {
               </motion.div>
             </div>
           </div>
-          <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + SLIDES.length) % SLIDES.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronLeft size={20} /></button>
-          <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % SLIDES.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronRight size={20} /></button>
+          <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + slides.length) % slides.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronLeft size={20} /></button>
+          <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % slides.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronRight size={20} /></button>
           <div className="absolute bottom-3 right-4 flex gap-2">
-            {SLIDES.map((_, i) => (
+            {slides.map((_, i) => (
               <button key={i} aria-label={`Banner ${i + 1}`} onClick={() => setSlide(i)} className={`h-2 rounded-full transition-all ${i === slide ? "w-6 bg-white" : "w-2 bg-white/50"}`} />
             ))}
           </div>
@@ -134,6 +173,18 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* CMS About section — only when a published 'about' row exists */}
+      {aboutContent && (
+        <section className="py-14 bg-mist">
+          <div className="max-w-6xl mx-auto px-4">
+            <h2 className="text-2xl md:text-3xl font-bold text-navy">{aboutContent.title}</h2>
+            {aboutContent.body && <p className="mt-4 text-slate-600 leading-relaxed max-w-3xl whitespace-pre-line">{aboutContent.body}</p>}
+            {aboutContent.image_url && <img src={aboutContent.image_url} alt={aboutContent.title} className="mt-6 rounded-2xl shadow-sm w-full max-w-3xl object-cover" />}
+            {aboutContent.link_url && <a href={aboutContent.link_url} target="_blank" rel="noreferrer" className="mt-4 inline-block text-royal underline underline-offset-2 text-sm">{t("আরও জানুন", "Learn more")}</a>}
+          </div>
+        </section>
+      )}
 
       {/* Services — 8 services from contestcoaching.com */}
       <section id="services" className="py-20 bg-mist">
@@ -209,6 +260,47 @@ export default function Home() {
         </div>
       </section>
 
+      {/* CMS Testimonials — only when published testimonials exist */}
+      {publishedTestimonials.length > 0 && (
+        <section className="py-20 bg-white">
+          <div className="max-w-6xl mx-auto px-4">
+            <h2 className="text-3xl font-bold text-navy">{t("শিক্ষার্থীদের মতামত", "What our students say")}</h2>
+            <div className="mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {publishedTestimonials.map((x) => (
+                <div key={x.id} className="bg-mist rounded-xl p-5">
+                  <div className="text-amber-500">{"★".repeat(x.rating)}{"☆".repeat(5 - x.rating)}</div>
+                  <p className="mt-2 text-slate-700 leading-relaxed">{x.review_text}</p>
+                  <div className="mt-4 flex items-center gap-3">
+                    {x.photo_url && <img src={x.photo_url} alt={x.student_name} className="w-10 h-10 rounded-full object-cover" />}
+                    <div>
+                      <div className="font-semibold text-navy">{x.student_name}</div>
+                      {x.course && <div className="text-xs text-slate-500">{x.course}</div>}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* CMS Gallery — only when published gallery rows exist */}
+      {galleryItems.length > 0 && (
+        <section className="py-20 bg-mist">
+          <div className="max-w-6xl mx-auto px-4">
+            <h2 className="text-3xl font-bold text-navy">{t("গ্যালারি", "Gallery")}</h2>
+            <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {galleryItems.map((g) => (
+                <figure key={g.id} className="bg-white rounded-xl overflow-hidden shadow-sm">
+                  {g.image_url && <img src={g.image_url} alt={g.title} className="w-full h-44 object-cover" />}
+                  <figcaption className="p-3 text-sm font-medium text-navy">{g.title}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Main branch */}
       <section id="branch" className="py-20 bg-white">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-10 items-center">
@@ -229,7 +321,7 @@ export default function Home() {
       <section id="faq" className="py-20 bg-mist">
         <div className="max-w-3xl mx-auto px-4">
           <h2 className="text-3xl font-bold text-navy mb-8">{t("সাধারণ জিজ্ঞাসা", "Frequently asked questions")}</h2>
-          {faqs.map((f, i) => (
+          {faqItems.map((f, i) => (
             <div key={i} className="bg-white rounded-lg mb-3">
               <button className="w-full flex justify-between items-center p-4 text-left font-medium" onClick={() => setFaq(faq === i ? null : i)}>
                 {t(f.q[0], f.q[1])} <ChevronDown className={faq === i ? "rotate-180" : ""} size={18} />

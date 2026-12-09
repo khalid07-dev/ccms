@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
+import { isStaffRole } from "../components/Layout";
 import { getDB, loadFromSupabase, type DB } from "../lib/store";
 import { bdt, bnNum, type Student } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
@@ -28,7 +29,7 @@ function exportCSV(rows: { student_id: string; full_name: string; mobile: string
 }
 
 export default function Students() {
-  const { session, loading } = useAuth();
+  const { session, roles, loading } = useAuth();
   const { t, lang } = useLang();
   const { id } = useParams();
   const [db, setDb] = useState<DB>(getDB());
@@ -42,6 +43,26 @@ export default function Students() {
   const [page, setPage] = useState(1);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   useEffect(() => { setPage(1); }, [q, year, batchId, courseId, status]);
+
+  // ---- Student self-scoping (RBAC) -----------------------------------------
+  // A student-only user (student role, no staff role) may see ONLY their own
+  // profile — never the full student list. Matched by login email first,
+  // then via their admission application (email -> admission -> student).
+  const studentOnly = roles.includes("student") && !isStaffRole(roles);
+  const ownStudent = useMemo(() => {
+    if (!studentOnly) return undefined;
+    const em = session?.user.email?.toLowerCase();
+    if (em) {
+      const byEmail = db.students.find((s) => s.email?.toLowerCase() === em);
+      if (byEmail) return byEmail;
+      const adm = db.admissions.find((a) => a.email?.toLowerCase() === em);
+      if (adm) {
+        const byAdm = db.students.find((s) => s.admission_id === adm.id || s.mobile === adm.mobile);
+        if (byAdm) return byAdm;
+      }
+    }
+    return undefined;
+  }, [studentOnly, db, session]);
 
   const years = useMemo(() => {
     const set = new Set<string>();
@@ -108,9 +129,24 @@ export default function Students() {
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
 
+  // Student-only: no list at all. Show only their own profile, or a notice
+  // when no student record is linked to their account yet.
+  if (studentOnly && !ownStudent) {
+    return (
+      <div className="space-y-5">
+        <h1 className="text-2xl font-bold text-navy">{t("আমার প্রোফাইল", "My profile")}</h1>
+        <Card>
+          <p className="text-sm text-slate-600">{t("apnar student profile ekhono link kora hoyni — admin er sathe jogajog korun", "Your student profile is not linked yet — please contact an admin.")}</p>
+        </Card>
+      </div>
+    );
+  }
+
   // ---- Profile detail -------------------------------------------------------
-  if (id) {
-    const s = db.students.find((x) => x.id === id);
+  // Student-only users always see their own record, even if the URL names
+  // another student id. Staff see the id from the URL.
+  if (id || studentOnly) {
+    const s = studentOnly ? ownStudent : db.students.find((x) => x.id === id);
     if (!s) return <p>{t("শিক্ষার্থী পাওয়া যায়নি।", "Student not found.")}</p>;
     const { batch, course } = courseOf(db, s);
     const admission = db.admissions.find((a) => a.id === s.admission_id) || db.admissions.find((a) => a.mobile === s.mobile);
@@ -126,7 +162,7 @@ export default function Students() {
     const yearName = (db.academicYears || []).find((y) => y.id === s.academic_year_id)?.name;
     return (
       <div className="space-y-5">
-        <Link to="/students" className="text-royal text-sm">← {t("সব শিক্ষার্থী", "All students")}</Link>
+        {studentOnly ? null : <Link to="/students" className="text-royal text-sm">← {t("সব শিক্ষার্থী", "All students")}</Link>}
         <Card>
           <h1 className="text-2xl font-bold text-navy">{s.full_name}</h1>
           <p className="text-slate-500 mt-1">{s.student_id}{s.registration_no ? ` · ${s.registration_no}` : ""} · {s.mobile} · {s.email || ""}</p>

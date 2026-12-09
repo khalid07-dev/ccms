@@ -1,9 +1,9 @@
 import { NavLink, Link, Outlet } from "react-router-dom";
-import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList } from "lucide-react";
+import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award } from "lucide-react";
 import { useAuth, type Role } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 
-const links: { to: string; bn: string; en: string; icon: any; staff?: boolean }[] = [
+const links: { to: string; bn: string; en: string; icon: any; staff?: boolean; super?: boolean }[] = [
   { to: "/dashboard", bn: "ড্যাশবোর্ড", en: "Dashboard", icon: LayoutDashboard },
   { to: "/admissions", bn: "ভর্তি তালিকা", en: "Admissions", icon: UserPlus, staff: true },
   { to: "/students", bn: "শিক্ষার্থী", en: "Students", icon: Users },
@@ -13,11 +13,17 @@ const links: { to: string; bn: string; en: string; icon: any; staff?: boolean }[
   { to: "/attendance", bn: "উপস্থিতি", en: "Attendance", icon: ClipboardCheck },
   { to: "/exams", bn: "পরীক্ষা ও ফলাফল", en: "Exams & Results", icon: FileText },
   { to: "/fees", bn: "ফি ও পেমেন্ট", en: "Fees & Payments", icon: Wallet },
+  { to: "/finance", bn: "অ্যাকাউন্টস", en: "Accounts", icon: Landmark, staff: true },
   { to: "/quiz", bn: "দৈনিক কুইজ", en: "Daily Quiz", icon: Trophy },
+  { to: "/quiz/question-bank", bn: "প্রশ্ন ব্যাংক", en: "Question Bank", icon: ListChecks, staff: true },
+  { to: "/quiz/results", bn: "কুইজ ফলাফল", en: "Quiz Results", icon: Award },
   { to: "/quiz/leaderboard", bn: "কুইজ র‍্যাংকিং", en: "Quiz Ranking", icon: ClipboardList },
   { to: "/materials", bn: "স্টাডি ম্যাটেরিয়াল", en: "Study Materials", icon: Library },
   { to: "/notices", bn: "নোটিশ", en: "Notices", icon: Megaphone },
+  { to: "/cms", bn: "ওয়েবসাইট CMS", en: "Website CMS", icon: LayoutTemplate, staff: true },
   { to: "/reports", bn: "রিপোর্ট", en: "Reports", icon: BarChart3, staff: true },
+  { to: "/admins", bn: "অ্যাডমিন", en: "Admins", icon: ShieldCheck, super: true },
+  { to: "/permissions", bn: "অনুমতি", en: "Permissions", icon: KeyRound, super: true },
   { to: "/settings", bn: "সেটিংস", en: "Settings", icon: Settings, staff: true },
 ];
 
@@ -25,10 +31,10 @@ export function isStaffRole(roles: Role[]) { return roles.some((r) => ["super_ad
 export function isAdminRole(roles: Role[]) { return roles.some((r) => ["super_admin", "admin"].includes(r)); }
 
 export default function Layout() {
-  const { session, roles, signOut } = useAuth();
+  const { session, roles, signOut, isSuperAdmin } = useAuth();
   const { lang, setLang, t } = useLang();
   const staff = isStaffRole(roles);
-  const shown = links.filter((l) => !l.staff || staff);
+  const shown = links.filter((l) => (!l.staff || staff) && (!l.super || isSuperAdmin));
   return (
     <div className="min-h-screen bg-mist flex">
       <aside className="hidden md:flex w-64 shrink-0 bg-navy text-white flex-col sticky top-0 h-screen">

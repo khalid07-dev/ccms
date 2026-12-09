@@ -22,18 +22,21 @@ export interface AttendanceRec { id: string; batch_id: string; date: string; stu
 export interface Exam { id: string; title: string; subject: string; batch_id: string; date: string; total_marks: number; }
 export interface ExamResult { id: string; exam_id: string; student_id: string; marks: number; }
 export interface FeeStructure { id: string; course_id: string; amount: number; label: string; }
-export interface Payment { id: string; student_id: string; amount: number; method: "cash" | "bKash" | "Nagad" | "bank"; date: string; receipt_no: string; note?: string; }
+export interface Payment { id: string; student_id: string; amount: number; method: "cash" | "bKash" | "Nagad" | "bank"; date: string; receipt_no: string; note?: string; transaction_id?: string; installment_no?: number; total_installments?: number; status?: "paid" | "partial" | "unpaid" | "overdue"; }
+export interface Expense { id: string; title: string; category: string; amount: number; date: string; method: string; note?: string; receipt_no?: string; }
 export interface Material { id: string; title: string; subject: string; type: string; url?: string; created_at: string; }
 export interface Notice { id: string; title: string; body: string; date: string; pinned?: boolean; }
 export interface QuizQ { q: string; options: string[]; answer: number; marks: number; }
-export interface Quiz { id: string; title: string; subject: string; batch_id: string; date: string; time_limit_min: number; questions: QuizQ[]; }
+export interface Quiz { id: string; title: string; subject: string; batch_id: string; date: string; time_limit_min: number; questions: QuizQ[]; description?: string; category?: string; start_at?: string; end_at?: string; attempt_limit?: number; negative_mark?: number; pass_mark?: number; is_active?: boolean; }
+export interface QuestionBankItem { id: string; subject: string; category: string; question_text: string; options: string[]; correct_index: number; marks: number; }
 export interface QuizAttempt { id: string; quiz_id: string; student_id: string; student_name: string; batch_id: string; date: string; score: number; total: number; correct: number; total_q: number; }
 
 export interface DB {
   courses: Course[]; batches: Batch[]; students: Student[]; teachers: Teacher[];
   admissions: Admission[]; routines: RoutineItem[]; attendance: AttendanceRec[];
-  exams: Exam[]; examResults: ExamResult[]; fees: FeeStructure[]; payments: Payment[];
+  exams: Exam[]; examResults: ExamResult[]; fees: FeeStructure[]; payments: Payment[]; expenses: Expense[];
   materials: Material[]; notices: Notice[]; quizzes: Quiz[]; attempts: QuizAttempt[];
+  questionBank: QuestionBankItem[];
   academicYears: AcademicYear[]; enrollments: StudentEnrollment[];
   teacherClassRecords: TeacherClassRecord[]; teacherPayments: TeacherPayment[];
   classRoutines: ClassRoutine[]; courseCustomFields: CourseCustomField[];
@@ -117,10 +120,10 @@ export const seedDB = (): DB => ({
     { id: "f3", course_id: "c3", amount: 7500, label: "মেডিকেল প্রস্তুতি ফি" },
   ],
   payments: [
-    { id: "p1", student_id: "s1", amount: 3000, method: "bKash", date: "2026-12-02", receipt_no: "RCP-0001", note: "১ম কিস্তি" },
-    { id: "p2", student_id: "s1", amount: 3000, method: "cash", date: "2026-12-07", receipt_no: "RCP-0002", note: "২য় কিস্তি" },
+    { id: "p1", student_id: "s1", amount: 3000, method: "bKash", date: "2026-12-02", receipt_no: "RCP-0001", note: "১ম কিস্তি" },    { id: "p2", student_id: "s1", amount: 3000, method: "cash", date: "2026-12-07", receipt_no: "RCP-0002", note: "২য় কিস্তি" },
     { id: "p3", student_id: "s3", amount: 4500, method: "Nagad", date: "2026-12-03", receipt_no: "RCP-0003", note: "১ম কিস্তি" },
   ],
+  expenses: [],
   materials: [
     { id: "m1", title: "পদার্থবিজ্ঞান — অধ্যায় ১ নোট", subject: "পদার্থবিজ্ঞান", type: "PDF নোট", created_at: "2026-12-05" },
     { id: "m2", title: "রসায়ন — গুরুত্বপূর্ণ সূত্র", subject: "রসায়ন", type: "PDF নোট", created_at: "2026-12-06" },
@@ -153,6 +156,8 @@ export const seedDB = (): DB => ({
     { id: "qa2", quiz_id: "q1", student_id: "s2", student_name: "তানিয়া আক্তার", batch_id: "b1", date: todayISO(), score: 5, total: 5, correct: 5, total_q: 5 },
     { id: "qa3", quiz_id: "q1", student_id: "s3", student_name: "সাকিব রহমান", batch_id: "b2", date: todayISO(), score: 3, total: 5, correct: 3, total_q: 5 },
   ],
+  // Question bank starts empty on purpose: no invented sample questions.
+  questionBank: [],
   settings: {
     hero_bn: "কনটেস্ট — বিশ্ববিদ্যালয় ভর্তি কোচিং",
     hero_en: "Contest — University Admission Coaching",
