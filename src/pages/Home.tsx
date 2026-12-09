@@ -54,10 +54,6 @@ export default function Home() {
   const [slide, setSlide] = useState(0);
   const t = (bn: string, en: string) => (lang === "bn" ? bn : en);
   const settings = getDB().settings;
-  // Hero heading is a short tagline only — never the full "Contest Coaching
-  // Center" name, even if a stored website setting contains it.
-  const heroBn = settings.hero_bn.replace(/কনটেস্ট কোচিং সেন্টার/g, "কনটেস্ট").replace(/Contest Coaching Center/gi, "Contest");
-  const heroEn = settings.hero_en.replace(/Contest Coaching Center/gi, "Contest").replace(/কনটেস্ট কোচিং সেন্টার/g, "কনটেস্ট");
   const links = [["#courses", t("কোর্স", "Courses")], ["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("দৈনিক কুইজ", "Daily Quiz")], ["#faq", t("জিজ্ঞাসা", "FAQ")], ["#contact", t("যোগাযোগ", "Contact")]];
 
   // Dynamic CMS content (migration 011). Only published rows render; when
@@ -76,13 +72,9 @@ export default function Home() {
   const galleryItems = bySection("gallery");
   const cmsFaqs = bySection("faq");
   const publishedTestimonials = cmsTestimonials.filter((x) => x.is_published);
-  // A published hero row overrides the headline, subtext and banner image;
-  // otherwise the built-in slider and settings headline stay as before.
+  // A published hero row overrides the banner image only — no text or
+  // buttons are shown on the banner itself, per the owner's request.
   const slides = heroContent?.image_url ? [heroContent.image_url] : SLIDES;
-  const heroTitle = heroContent ? heroContent.title : t(heroBn, heroEn);
-  const heroSub = heroContent?.body
-    ? heroContent.body
-    : t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতির জন্য বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল — Dream big, win your campus.", "University admission preparation with specialized instruction, an extensive testing series and individualized strategies — Dream big, win your campus.");
   // Published CMS FAQ rows replace the built-in FAQ; otherwise it is unchanged.
   const faqItems = cmsFaqs.length
     ? cmsFaqs.map((f) => ({ q: [f.title, f.title], a: [f.body ?? "", f.body ?? ""] }))
@@ -128,27 +120,13 @@ export default function Home() {
       </header>
 
       {/* Hero slider — banners from contestcoaching.com.
-          Banner image stays fully visible: only a small bottom strip gradient
-          behind the caption; heading + text + buttons sit at the bottom. */}
+          Clean banner only: no heading, description or buttons on top of
+          the image, per the owner's request. */}
       <section className="relative bg-navy overflow-hidden">
         <div className="relative aspect-[16/9] md:aspect-[21/9] max-h-[560px] w-full">
           <AnimatePresence mode="wait">
             <motion.img key={slide} src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
           </AnimatePresence>
-          <div className="absolute inset-x-0 bottom-0 h-[62%] md:h-[55%] bg-gradient-to-t from-black/75 via-black/25 to-transparent pointer-events-none" />
-          <div className="absolute inset-x-0 bottom-0">
-            <div className="max-w-6xl mx-auto px-4 pb-10 md:pb-16 text-white">
-              <motion.div key={"cap" + slide} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-                <h1 className="text-2xl md:text-5xl font-bold leading-tight drop-shadow-md">{heroTitle}</h1>
-                <p className="mt-2 md:mt-3 text-sm md:text-base text-slate-100 max-w-xl leading-relaxed drop-shadow">{heroSub}</p>
-                <div className="mt-4 md:mt-6 flex gap-2 md:gap-3 flex-wrap">
-                  <a href="/admission" className="bg-emerald text-white px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow">{t("ভর্তি হোন", "Enroll now")}</a>
-                  <a href="/quiz" className="bg-white text-navy px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow">{t("দৈনিক কুইজ", "Daily quiz")}</a>
-                  <a href="#courses" className="border-2 border-white/80 text-white bg-black/25 px-4 py-2 md:px-6 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:bg-black/40 transition">{t("কোর্স দেখুন", "Browse courses")}</a>
-                </div>
-              </motion.div>
-            </div>
-          </div>
           <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + slides.length) % slides.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronLeft size={20} /></button>
           <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % slides.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronRight size={20} /></button>
           <div className="absolute bottom-3 right-4 flex gap-2">
