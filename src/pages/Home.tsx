@@ -44,6 +44,16 @@ const faqs = [
   { q: ["অনলাইন ও অফলাইন কী আলাদা?", "Online vs offline?"], a: ["দুই ক্ষেত্রেই একই সিলেবাস ও পরীক্ষা। শুধু ক্লাসের মাধ্যম আলাদা।", "Same syllabus and exams. Only the class format differs."] },
   { q: ["কিস্তিতে ফি দেওয়া যায়?", "Can I pay in installments?"], a: ["হ্যাঁ, কোর্স অনুযায়ী কিস্তির সুবিধা আছে।", "Yes, installments are available on most courses."] },
 ];
+
+// "সফল যারা" — SAMPLE entries only. The live Contest site published no
+// successful-student names/results, so these are placeholders, clearly
+// labelled নমুনা. The owner must replace them with real successful
+// students (via CMS Testimonials) — never present samples as real people.
+const SUCCESS_SAMPLES = [
+  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], init: "র", color: "bg-royal", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
+  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], init: "ত", color: "bg-emerald", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
+  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], init: "স", color: "bg-amber-500", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
+];
 const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-BD") : n.toLocaleString("en-US"));
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
 
@@ -127,11 +137,83 @@ export default function Home() {
           <AnimatePresence mode="wait">
             <motion.img key={slide} src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
           </AnimatePresence>
+          <div className="absolute bottom-4 left-4 md:bottom-6 md:left-6">
+            <a href="/admission" className="bg-emerald text-white px-5 py-2.5 md:px-7 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow-lg">{t("ভর্তি হোন", "Enroll now")}</a>
+          </div>
           <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + slides.length) % slides.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronLeft size={20} /></button>
           <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % slides.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronRight size={20} /></button>
           <div className="absolute bottom-3 right-4 flex gap-2">
             {slides.map((_, i) => (
               <button key={i} aria-label={`Banner ${i + 1}`} onClick={() => setSlide(i)} className={`h-2 rounded-full transition-all ${i === slide ? "w-6 bg-white" : "w-2 bg-white/50"}`} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Courses — SAMPLE entries; real Contest courses must be supplied by the owner */}
+      <section id="courses" className="py-20 bg-white">
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="flex flex-col md:flex-row md:items-start gap-6">
+            <div>
+              <h2 className="text-3xl font-bold text-navy">{t("আমাদের কোর্স সমূহ", "Our Courses")}</h2>
+              <p className="mt-3 text-slate-600 max-w-2xl">{t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতি — বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল। নিচের কোর্সগুলো নমুনা; আসল কোর্সের নাম ও ফি মালিককে বসাতে হবে।", "University admission preparation — specialized instruction, an extensive testing series and individualized strategies. The courses below are samples; the owner must replace them with the real Contest course names and fees.")}</p>
+            </div>
+            <img src="/images/course-hero.svg" alt={t("কোর্স", "Courses")} className="hidden md:block h-28 w-auto ml-auto shrink-0" />
+          </div>
+          <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {courses.map((c) => (
+              <div key={c.en} className="bg-white rounded-xl overflow-hidden shadow-sm border flex flex-col">
+                <div className="h-28 bg-gradient-to-br from-royal to-navy flex items-end justify-between p-3">
+                  <span className="text-xs bg-white/20 text-white px-2 py-1 rounded">{c.cat}</span>
+                  <span className="text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা কোর্স", "SAMPLE")}</span>
+                </div>
+                <div className="p-4 flex flex-col gap-2 flex-1">
+                  <h3 className="font-semibold text-navy">{t(c.bn, c.en)}</h3>
+                  <p className="text-sm text-slate-500 flex items-center gap-1"><Video size={14} /> {c.classes} {t("ক্লাস", "classes")}</p>
+                  <p className="text-sm text-slate-500 flex items-center gap-1"><FileText size={14} /> {c.exams} {t("পরীক্ষা", "exams")}</p>
+                  <p className="text-xs text-slate-400">{c.mode}</p>
+                  <div className="mt-auto pt-3 flex items-baseline gap-2">
+                    <span className="text-xl font-bold text-emerald">{bdt(c.fee, lang)}</span>
+                    <span className="text-sm line-through text-slate-400">{bdt(c.old, lang)}</span>
+                  </div>
+                  <a href="/admission" className="mt-2 bg-navy text-white py-2 rounded-lg text-sm text-center">{t("ভর্তি হোন", "Enroll now")}</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* সফল যারা — real CMS testimonials when published, otherwise SAMPLE */}
+      <section className="py-20 bg-white">
+        <div className="max-w-6xl mx-auto px-4">
+          <h2 className="text-3xl font-bold text-navy">{t("সফল যারা", "Our Successful Students")}</h2>
+          <p className="mt-3 text-slate-600 max-w-2xl">{publishedTestimonials.length > 0 ? t("আমাদের সফল শিক্ষার্থীদের কথা শুনুন।", "Hear from our successful students.") : t("নিচের মতামতগুলো নমুনা; আসল সফল শিক্ষার্থীদের নাম, ছবি ও মতামত অ্যাডমিন প্যানেল থেকে যুক্ত করতে হবে।", "The opinions below are samples; the real successful students' names, photos and opinions must be added from the admin panel.")}</p>
+          <div className="mt-10 grid md:grid-cols-3 gap-6">
+            {publishedTestimonials.length > 0 ? publishedTestimonials.map((x) => (
+              <div key={x.id} className="bg-mist rounded-xl p-6 shadow-sm">
+                <div className="flex items-center gap-3">
+                  {x.photo_url ? <img src={x.photo_url} alt={x.student_name} className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-royal text-white grid place-items-center text-xl font-bold">{x.student_name.charAt(0)}</div>}
+                  <div>
+                    <div className="font-semibold text-navy">{x.student_name}</div>
+                    {x.course && <div className="text-xs text-slate-500">{x.course}</div>}
+                  </div>
+                </div>
+                <div className="mt-3 text-amber-500">{"★".repeat(x.rating)}{"☆".repeat(5 - x.rating)}</div>
+                <p className="mt-2 text-slate-700 leading-relaxed">“{x.review_text}”</p>
+              </div>
+            )) : SUCCESS_SAMPLES.map((x) => (
+              <div key={x.name[1]} className="bg-mist rounded-xl p-6 shadow-sm relative">
+                <span className="absolute top-4 right-4 text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা", "SAMPLE")}</span>
+                <div className="flex items-center gap-3">
+                  <div className={`w-14 h-14 rounded-full ${x.color} text-white grid place-items-center text-xl font-bold`}>{x.init}</div>
+                  <div>
+                    <div className="font-semibold text-navy">{t(x.name[0], x.name[1])}</div>
+                    <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])}</div>
+                  </div>
+                </div>
+                <p className="mt-4 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
+              </div>
             ))}
           </div>
         </div>
@@ -214,87 +296,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Teachers — live site names none; do not present invented teachers */}
-      <section id="teachers" className="py-20 bg-mist">
-        <div className="max-w-6xl mx-auto px-4">
-          <h2 className="text-3xl font-bold text-navy">{t("আমাদের শিক্ষক", "Our Teachers")}</h2>
-          <div className="mt-8 bg-white rounded-2xl p-8 shadow-sm flex flex-col md:flex-row items-start md:items-center gap-6">
-            <div className="w-16 h-16 rounded-full bg-royal/10 text-royal grid place-items-center shrink-0"><Users size={28} /></div>
-            <div>
-              <p className="text-lg font-semibold text-navy">{t("২০+ বিশেষজ্ঞ শিক্ষক", "20+ Expert Teachers")}</p>
-              <p className="mt-2 text-slate-600">{t("কনটেস্ট কোচিং-এর শিক্ষক তালিকা এখনো যুক্ত হয়নি। মালিক অ্যাডমিন প্যানেলের শিক্ষক অংশ থেকে আসল শিক্ষকদের নাম ও বিষয় যোগ করবেন।", "The Contest Coaching teacher list has not been added yet. The owner will add the real teachers' names and subjects from the Teachers section of the admin panel.")}</p>
-            </div>
-            <a href="/login" className="md:ml-auto bg-navy text-white px-5 py-2.5 rounded-lg text-sm whitespace-nowrap">{t("অ্যাডমিন লগইন", "Admin login")}</a>
-          </div>
-          <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-            {[[Trophy, "২১৫+", "215+", "পরীক্ষা", "Exams"], [BookOpen, "৯২+", "92+", "লেকচার", "Lectures"], [FileText, "৭+", "7+", "প্র্যাকটিস বই", "Practise Books"], [Users, "১০৮+", "108+", "ক্লাস", "Classes"]].map(([I, nb, ne, lb, le]: any) => (
-              <div key={le} className="bg-white rounded-xl p-4 shadow-sm">
-                <I className="text-emerald mx-auto mb-2" />
-                <div className="text-2xl font-bold text-navy">{t(nb, ne)}</div>
-                <div className="text-sm text-slate-500">{t(lb, le)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* CMS Testimonials — only when published testimonials exist */}
-      {publishedTestimonials.length > 0 && (
-        <section className="py-20 bg-white">
-          <div className="max-w-6xl mx-auto px-4">
-            <h2 className="text-3xl font-bold text-navy">{t("শিক্ষার্থীদের মতামত", "What our students say")}</h2>
-            <div className="mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {publishedTestimonials.map((x) => (
-                <div key={x.id} className="bg-mist rounded-xl p-5">
-                  <div className="text-amber-500">{"★".repeat(x.rating)}{"☆".repeat(5 - x.rating)}</div>
-                  <p className="mt-2 text-slate-700 leading-relaxed">{x.review_text}</p>
-                  <div className="mt-4 flex items-center gap-3">
-                    {x.photo_url && <img src={x.photo_url} alt={x.student_name} className="w-10 h-10 rounded-full object-cover" />}
-                    <div>
-                      <div className="font-semibold text-navy">{x.student_name}</div>
-                      {x.course && <div className="text-xs text-slate-500">{x.course}</div>}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* CMS Gallery — only when published gallery rows exist */}
-      {galleryItems.length > 0 && (
-        <section className="py-20 bg-mist">
-          <div className="max-w-6xl mx-auto px-4">
-            <h2 className="text-3xl font-bold text-navy">{t("গ্যালারি", "Gallery")}</h2>
-            <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {galleryItems.map((g) => (
-                <figure key={g.id} className="bg-white rounded-xl overflow-hidden shadow-sm">
-                  {g.image_url && <img src={g.image_url} alt={g.title} className="w-full h-44 object-cover" />}
-                  <figcaption className="p-3 text-sm font-medium text-navy">{g.title}</figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Main branch */}
-      <section id="branch" className="py-20 bg-white">
-        <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-10 items-center">
-          <motion.img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }} />
-          <div>
-            <h2 className="text-3xl font-bold text-navy">{t("আমাদের শাখা", "Our Branch")}</h2>
-            <h3 className="mt-4 text-xl font-semibold">{t("ইউনিভার্সিটি শাখা (প্রধান)", "University Branch (Main)")}</h3>
-            <p className="mt-3 text-slate-600 leading-relaxed flex gap-2"><MapPin size={18} className="shrink-0 mt-0.5 text-royal" />{t("বিনোদপুর বাজার, বিনোদপুর বাজার মসজিদ সংলগ্ন, রাজশাহী বিশ্ববিদ্যালয়, বাংলাদেশ। মসজিদের পেছনের বিল্ডিং এ আমাদের শাখা।", "Binodpur Bazar, Adjacent to the Binodpur Bazar Mosque, Rajshahi University, Bangladesh. Our branch is in the building behind the mosque.")}</p>
-            <p className="mt-3 text-sm text-slate-500">{t("বর্তমানে এটিই একমাত্র শাখা।", "This is currently the only branch.")}</p>
-            <div className="mt-6 flex gap-3 flex-wrap">
-              <a href={MAP_URL} target="_blank" rel="noreferrer" className="bg-navy text-white px-5 py-2.5 rounded-lg text-sm inline-flex items-center gap-2">{t("ম্যাপে দেখুন", "View on map")} <ExternalLink size={15} /></a>
-              <a href="tel:01717138281" className="border border-slate-300 px-5 py-2.5 rounded-lg text-sm inline-flex items-center gap-2"><Phone size={15} /> 01717138281</a>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <section id="faq" className="py-20 bg-mist">
         <div className="max-w-3xl mx-auto px-4">
