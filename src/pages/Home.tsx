@@ -215,42 +215,43 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Courses — SAMPLE entries; real Contest courses must be supplied by the owner */}
-      <section id="courses" className="py-20 bg-white">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="flex flex-col md:flex-row md:items-start gap-6">
-            <div>
-              <h2 className="text-3xl font-bold text-navy">Dream big, win your campus</h2>
-              <p className="mt-3 text-slate-600 max-w-2xl">{t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতি — বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল। নিচের কোর্সগুলো নমুনা; আসল কোর্সের নাম ও ফি মালিককে বসাতে হবে।", "University admission preparation — specialized instruction, an extensive testing series and individualized strategies. The courses below are samples; the owner must replace them with the real Contest course names and fees.")}</p>
+
+
+
+
+      {/* CMS Gallery — only when published gallery rows exist */}
+      {galleryItems.length > 0 && (
+        <section className="py-20 bg-mist">
+          <div className="max-w-6xl mx-auto px-4">
+            <h2 className="text-3xl font-bold text-navy">{t("গ্যালারি", "Gallery")}</h2>
+            <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {galleryItems.map((g) => (
+                <figure key={g.id} className="bg-white rounded-xl overflow-hidden shadow-sm">
+                  {g.image_url && <img src={g.image_url} alt={g.title} className="w-full h-44 object-cover" />}
+                  <figcaption className="p-3 text-sm font-medium text-navy">{g.title}</figcaption>
+                </figure>
+              ))}
             </div>
-            <img src="/images/course-hero.svg" alt={t("কোর্স", "Courses")} className="hidden md:block h-28 w-auto ml-auto shrink-0" />
           </div>
-          <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {courses.map((c) => (
-              <div key={c.en} className="bg-white rounded-xl overflow-hidden shadow-sm border flex flex-col">
-                <div className="h-28 bg-gradient-to-br from-royal to-navy flex items-end justify-between p-3">
-                  <span className="text-xs bg-white/20 text-white px-2 py-1 rounded">{c.cat}</span>
-                  <span className="text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা কোর্স", "SAMPLE")}</span>
-                </div>
-                <div className="p-4 flex flex-col gap-2 flex-1">
-                  <h3 className="font-semibold text-navy">{t(c.bn, c.en)}</h3>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><Video size={14} /> {c.classes} {t("ক্লাস", "classes")}</p>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><FileText size={14} /> {c.exams} {t("পরীক্ষা", "exams")}</p>
-                  <p className="text-xs text-slate-400">{c.mode}</p>
-                  <div className="mt-auto pt-3 flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-emerald">{bdt(c.fee, lang)}</span>
-                    <span className="text-sm line-through text-slate-400">{bdt(c.old, lang)}</span>
-                  </div>
-                  <a href="/admission" className="mt-2 bg-navy text-white py-2 rounded-lg text-sm text-center">{t("ভর্তি হোন", "Enroll now")}</a>
-                </div>
-              </div>
-            ))}
+        </section>
+      )}
+
+      {/* Main branch */}
+      <section id="branch" className="py-20 bg-white">
+        <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-10 items-center">
+          <motion.img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }} />
+          <div>
+            <h2 className="text-3xl font-bold text-navy">{t("আমাদের শাখা", "Our Branch")}</h2>
+            <h3 className="mt-4 text-xl font-semibold">{t("ইউনিভার্সিটি শাখা (প্রধান)", "University Branch (Main)")}</h3>
+            <p className="mt-3 text-slate-600 leading-relaxed flex gap-2"><MapPin size={18} className="shrink-0 mt-0.5 text-royal" />{t("বিনোদপুর বাজার, বিনোদপুর বাজার মসজিদ সংলগ্ন, রাজশাহী বিশ্ববিদ্যালয়, বাংলাদেশ। মসজিদের পেছনের বিল্ডিং এ আমাদের শাখা।", "Binodpur Bazar, Adjacent to the Binodpur Bazar Mosque, Rajshahi University, Bangladesh. Our branch is in the building behind the mosque.")}</p>
+            <p className="mt-3 text-sm text-slate-500">{t("বর্তমানে এটিই একমাত্র শাখা।", "This is currently the only branch.")}</p>
+            <div className="mt-6 flex gap-3 flex-wrap">
+              <a href={MAP_URL} target="_blank" rel="noreferrer" className="bg-navy text-white px-5 py-2.5 rounded-lg text-sm inline-flex items-center gap-2">{t("ম্যাপে দেখুন", "View on map")} <ExternalLink size={15} /></a>
+              <a href="tel:01717138281" className="border border-slate-300 px-5 py-2.5 rounded-lg text-sm inline-flex items-center gap-2"><Phone size={15} /> 01717138281</a>
+            </div>
           </div>
         </div>
       </section>
-
-
-
 
       <footer id="contact" className="bg-navy text-slate-300 py-14">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-3 gap-8">
