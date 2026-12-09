@@ -24,7 +24,7 @@ export async function loadFromSupabase(): Promise<DB | null> {
     ]);
     if (courses.error && teachers.error && students.error) return null;
     const d = getDB();
-    if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
+    if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, lecture_sheets: c.lecture_sheets != null ? Number(c.lecture_sheets) : undefined, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
     if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
     if (students.data?.length) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "" }));
     if (admissions.data?.length) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10) }));
@@ -335,7 +335,7 @@ export async function deleteTeacherPaymentFromSupabase(id: string): Promise<bool
 export async function saveCourseToSupabase(course: Course): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
   try {
-    const payload: any = { slug: course.slug, title_bn: course.title_bn, title_en: course.title_en, category: course.category, description: course.description || null, thumbnail_url: course.thumbnail_url || null, duration: course.duration || null, fee: course.fee, discounted_fee: course.discounted_fee ?? null, total_classes: course.total_classes, total_exams: course.total_exams, mode: course.mode, is_published: course.is_published, code: course.code || null, banner_image_url: course.banner_image_url || null, admission_fee: course.admission_fee ?? 0, start_date: course.start_date || null, end_date: course.end_date || null, teacher_id: course.teacher_id || null, status: course.status || "active", features: course.features || [], syllabus: course.syllabus || null };
+    const payload: any = { slug: course.slug, title_bn: course.title_bn, title_en: course.title_en, category: course.category, description: course.description || null, thumbnail_url: course.thumbnail_url || null, duration: course.duration || null, fee: course.fee, discounted_fee: course.discounted_fee ?? null, total_classes: course.total_classes, total_exams: course.total_exams, ...(course.lecture_sheets != null ? { lecture_sheets: course.lecture_sheets } : {}), mode: course.mode, is_published: course.is_published, code: course.code || null, banner_image_url: course.banner_image_url || null, admission_fee: course.admission_fee ?? 0, start_date: course.start_date || null, end_date: course.end_date || null, teacher_id: course.teacher_id || null, status: course.status || "active", features: course.features || [], syllabus: course.syllabus || null };
     let res;
     if (course.id && isUuid(course.id)) {
       res = await supabase.from("courses").update(payload).eq("id", course.id).select("id").single();
@@ -345,6 +345,21 @@ export async function saveCourseToSupabase(course: Course): Promise<string | nul
     if (res.error || !res.data) return null;
     return res.data.id as string;
   } catch { return null; }
+}
+
+/** Upload a course thumbnail/banner image to the public 'course-materials'
+ *  Storage bucket; returns a public URL or null when the bucket does not
+ *  exist / upload fails. Never throws. */
+export async function uploadCourseThumbnail(file: File, folder = "course-thumbnails"): Promise<{ url: string | null; bucketMissing: boolean }> {
+  if (!isConfigured || !supabase) return { url: null, bucketMissing: false };
+  try {
+    const id = typeof crypto !== "undefined" && (crypto as any).randomUUID ? (crypto as any).randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const path = `${folder}/${id}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
+    const { error } = await supabase.storage.from("course-materials").upload(path, file);
+    if (error) return { url: null, bucketMissing: /bucket|not found|404/i.test(error.message) };
+    const { data } = supabase.storage.from("course-materials").getPublicUrl(path);
+    return { url: data.publicUrl, bucketMissing: false };
+  } catch { return { url: null, bucketMissing: false }; }
 }
 
 export async function deleteCourseFromSupabase(id: string): Promise<boolean> {

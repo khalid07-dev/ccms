@@ -4,7 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import {
   getDB, loadFromSupabase, mutate, uid, type DB,
-  saveCourseToSupabase, deleteCourseFromSupabase,
+  saveCourseToSupabase, deleteCourseFromSupabase, uploadCourseThumbnail,
   saveCourseCustomFieldToSupabase, deleteCourseCustomFieldFromSupabase,
 } from "../lib/store";
 import { bdt, bnNum, type Batch, type Course, type CourseCustomField } from "../lib/demo";
@@ -75,7 +75,7 @@ interface CourseForm {
   thumbnailUrl: string; bannerUrl: string; duration: string;
   fee: string; discountedFee: string; admissionFee: string;
   startDate: string; endDate: string; teacherId: string; mode: string;
-  totalClasses: string; totalExams: string; status: "active" | "inactive";
+  totalClasses: string; totalExams: string; lectureSheets: string; status: "active" | "inactive";
   isPublished: boolean; features: string; syllabus: string;
 }
 const emptyForm: CourseForm = {
@@ -83,7 +83,7 @@ const emptyForm: CourseForm = {
   thumbnailUrl: "", bannerUrl: "", duration: "",
   fee: "", discountedFee: "", admissionFee: "",
   startDate: "", endDate: "", teacherId: "", mode: "both",
-  totalClasses: "", totalExams: "", status: "active",
+  totalClasses: "", totalExams: "", lectureSheets: "", status: "active",
   isPublished: true, features: "", syllabus: "",
 };
 
@@ -98,6 +98,7 @@ function formFromCourse(c: Course): CourseForm {
     startDate: c.start_date ?? "", endDate: c.end_date ?? "",
     teacherId: c.teacher_id ?? "", mode: c.mode || "both",
     totalClasses: String(c.total_classes), totalExams: String(c.total_exams),
+    lectureSheets: c.lecture_sheets != null ? String(c.lecture_sheets) : "",
     status: c.status ?? "active", isPublished: c.is_published,
     features: (c.features ?? []).join(", "), syllabus: c.syllabus ?? "",
   };
@@ -117,6 +118,10 @@ export default function Courses() {
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
+  // Device image upload (thumbnail / banner) via Supabase Storage.
+  const [thumbUploading, setThumbUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState("");
   // Batch form (Phase D: full create/edit/delete, Supabase-first)
   const [bForm, setBForm] = useState<BatchForm>(emptyBatchForm);
   const [bEditingId, setBEditingId] = useState<string | null>(null);
@@ -165,8 +170,28 @@ export default function Courses() {
     return true;
   });
 
-  function startAdd() { setEditingId(null); setForm(emptyForm); setShowForm(true); setNote(""); }
-  function startEdit(c: Course) { setEditingId(c.id); setForm(formFromCourse(c)); setShowForm(true); setNote(""); setDetailId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  function startAdd() { setEditingId(null); setForm(emptyForm); setShowForm(true); setNote(""); setUploadNote(""); }
+  function startEdit(c: Course) { setEditingId(c.id); setForm(formFromCourse(c)); setShowForm(true); setNote(""); setUploadNote(""); setDetailId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
+
+  /** Upload an image from the device to Storage and put its public URL
+   *  into the form. Never throws; on failure the URL field stays usable. */
+  async function uploadImage(e: React.ChangeEvent<HTMLInputElement>, kind: "thumbnail" | "banner") {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    const setBusy = kind === "thumbnail" ? setThumbUploading : setBannerUploading;
+    setBusy(true); setUploadNote("");
+    const { url, bucketMissing } = await uploadCourseThumbnail(f, kind === "thumbnail" ? "course-thumbnails" : "course-banners");
+    setBusy(false);
+    if (url) {
+      setF(kind === "thumbnail" ? "thumbnailUrl" : "bannerUrl", url);
+      setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
+    } else {
+      setUploadNote(bucketMissing
+        ? t("স্টোরেজ বাকেট পাওয়া যায়নি — নিচে ছবির লিংক (URL) দিন।", "Storage bucket not found — paste the image link (URL) below instead.")
+        : t("আপলোড ব্যর্থ হয়েছে — নিচে ছবির লিংক (URL) দিন।", "Upload failed — paste the image link (URL) below instead."));
+    }
+  }
 
   async function saveCourse(e: FormEvent) {
     e.preventDefault();
@@ -190,6 +215,7 @@ export default function Courses() {
       start_date: form.startDate || undefined, end_date: form.endDate || undefined,
       teacher_id: form.teacherId || undefined, mode: form.mode,
       total_classes: Number(form.totalClasses) || 0, total_exams: Number(form.totalExams) || 0,
+      lecture_sheets: form.lectureSheets === "" ? undefined : Number(form.lectureSheets) || 0,
       status: form.status, is_published: form.isPublished,
       features: form.features.split(",").map((s) => s.trim()).filter(Boolean),
       syllabus: form.syllabus.trim() || undefined,
@@ -465,8 +491,25 @@ export default function Courses() {
                       <div><label className="text-sm font-medium">{t("ক্যাটাগরি", "Category")}</label><input className={inputCls} list="course-cats" value={form.category} onChange={(e) => setF("category", e.target.value)} /><datalist id="course-cats">{CAT_OPTIONS.map((c) => <option key={c} value={c} />)}</datalist></div>
                     </div>
                     <div><label className="text-sm font-medium">{t("বিবরণ", "Description")}</label><textarea className={inputCls} rows={3} value={form.description} onChange={(e) => setF("description", e.target.value)} /></div>
-                    <div><label className="text-sm font-medium">{t("থাম্বনেইল URL", "Thumbnail URL")}</label><input className={inputCls} type="url" value={form.thumbnailUrl} onChange={(e) => setF("thumbnailUrl", e.target.value)} placeholder="https://…" /></div>
-                    <div><label className="text-sm font-medium">{t("ব্যানার ছবির URL", "Banner image URL")}</label><input className={inputCls} type="url" value={form.bannerUrl} onChange={(e) => setF("bannerUrl", e.target.value)} placeholder="https://…" /></div>
+                    <div>
+                      <label className="text-sm font-medium">{t("থাম্বনেইল ছবি", "Thumbnail image")}</label>
+                      <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
+                        {thumbUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload an image from your device")}
+                        <input type="file" accept="image/*" className="hidden" disabled={thumbUploading} onChange={(e) => uploadImage(e, "thumbnail")} />
+                      </label>
+                      {form.thumbnailUrl && <img src={form.thumbnailUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
+                      <input className={inputCls + " mt-2"} type="url" value={form.thumbnailUrl} onChange={(e) => setF("thumbnailUrl", e.target.value)} placeholder={t("অথবা লিংক দিন: https://…", "Or paste a link: https://…")} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{t("ব্যানার ছবি", "Banner image")}</label>
+                      <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
+                        {bannerUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload an image from your device")}
+                        <input type="file" accept="image/*" className="hidden" disabled={bannerUploading} onChange={(e) => uploadImage(e, "banner")} />
+                      </label>
+                      {form.bannerUrl && <img src={form.bannerUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
+                      <input className={inputCls + " mt-2"} type="url" value={form.bannerUrl} onChange={(e) => setF("bannerUrl", e.target.value)} placeholder={t("অথবা লিংক দিন: https://…", "Or paste a link: https://…")} />
+                    </div>
+                    {uploadNote && <p className="text-sm text-slate-500">{uploadNote}</p>}
                     <div><label className="text-sm font-medium">{t("মেয়াদ", "Duration")}</label><input className={inputCls} value={form.duration} onChange={(e) => setF("duration", e.target.value)} placeholder={t("যেমন: ৬ মাস", "e.g. 6 months")} /></div>
                     <div className="grid grid-cols-3 gap-2">
                       <div><label className="text-sm font-medium">{t("ফি (টাকা) *", "Fee (BDT) *")}</label><input className={inputCls} type="number" min={0} value={form.fee} onChange={(e) => setF("fee", e.target.value)} required /></div>
@@ -484,6 +527,7 @@ export default function Courses() {
                     <div className="grid grid-cols-3 gap-2">
                       <div><label className="text-sm font-medium">{t("মোট ক্লাস", "Total classes")}</label><input className={inputCls} type="number" min={0} value={form.totalClasses} onChange={(e) => setF("totalClasses", e.target.value)} /></div>
                       <div><label className="text-sm font-medium">{t("মোট পরীক্ষা", "Total exams")}</label><input className={inputCls} type="number" min={0} value={form.totalExams} onChange={(e) => setF("totalExams", e.target.value)} /></div>
+                      <div><label className="text-sm font-medium">{t("প্রিন্টেড লেকচার শীট (টি)", "Printed lecture sheets")}</label><input className={inputCls} type="number" min={0} value={form.lectureSheets} onChange={(e) => setF("lectureSheets", e.target.value)} placeholder="36" /></div>
                       <div><label className="text-sm font-medium">{t("স্ট্যাটাস", "Status")}</label><select className={inputCls} value={form.status} onChange={(e) => setF("status", e.target.value as "active" | "inactive")}><option value="active">{t("সক্রিয়", "Active")}</option><option value="inactive">{t("নিষ্ক্রিয়", "Inactive")}</option></select></div>
                     </div>
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isPublished} onChange={(e) => setF("isPublished", e.target.checked)} /> {t("প্রকাশিত", "Published")}</label>

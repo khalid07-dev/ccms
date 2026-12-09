@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
 import { getDB, loadFromSupabase, type DB } from "../lib/store";
+import type { Course } from "../lib/demo";
 import { loadCMSContents, loadTestimonials, type WebsiteContent, type Testimonial } from "../lib/cms";
 
 type Lang = "bn" | "en";
@@ -50,6 +51,7 @@ export default function Home() {
   const [lang, setLang] = useState<Lang>("bn");
   const [open, setOpen] = useState(false);
   const [slide, setSlide] = useState(0);
+  const [detailCourse, setDetailCourse] = useState<Course | null>(null);
   const t = (bn: string, en: string) => (lang === "bn" ? bn : en);
   const settings = getDB().settings;
   // Dynamic courses: loaded from Supabase (Dashboard -> Courses) when
@@ -171,33 +173,133 @@ export default function Home() {
           {liveCourses.length === 0 && (
             <p className="mt-10 text-slate-500">{t("এখনো কোনো কোর্স যোগ করা হয়নি।", "No courses added yet.")}</p>
           )}
-          <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {liveCourses.map((c) => (
-              <div key={c.id} className="bg-white rounded-xl overflow-hidden shadow-sm border flex flex-col">
-                {c.thumbnail_url ? (
-                  <img src={c.thumbnail_url} alt={t(c.title_bn, c.title_en)} className="h-28 w-full object-cover" />
-                ) : (
-                  <div className="h-28 bg-gradient-to-br from-royal to-navy flex items-end justify-between p-3">
-                    <span className="text-xs bg-white/20 text-white px-2 py-1 rounded">{c.category}</span>
-                    {isSampleCourse(c) && <span className="text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা কোর্স", "SAMPLE")}</span>}
+              <div key={c.id} className="bg-white rounded-3xl overflow-hidden shadow-md hover:shadow-xl hover:-translate-y-1 transition-all border border-slate-100 flex flex-col">
+                <div className="relative aspect-[16/9] overflow-hidden bg-slate-100">
+                  {c.thumbnail_url ? (
+                    <img src={c.thumbnail_url} alt={t(c.title_bn, c.title_en)} className="w-full h-full object-cover object-center" />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-royal via-navy to-emerald flex flex-col items-center justify-center gap-1 px-4 text-center">
+                      <GraduationCap size={36} className="text-white/80" />
+                      <span className="text-white font-bold text-lg leading-snug">{c.category}</span>
+                      {c.code && <span className="text-white/70 text-xs tracking-widest">{c.code}</span>}
+                    </div>
+                  )}
+                  <span className="absolute top-3 left-3 text-xs bg-white/90 text-navy font-semibold px-2.5 py-1 rounded-full shadow">{c.category}</span>
+                  {isSampleCourse(c) && <span className="absolute top-3 right-3 text-xs bg-amber-400 text-navy font-semibold px-2.5 py-1 rounded-full shadow">{t("নমুনা কোর্স", "SAMPLE")}</span>}
+                </div>
+                <div className="p-5 flex flex-col gap-3 flex-1">
+                  <h3 className="text-lg font-bold text-navy leading-snug">{t(c.title_bn, c.title_en)}</h3>
+                  <div className="bg-slate-50 rounded-2xl p-3 space-y-2 text-sm text-slate-600">
+                    <p className="flex items-center gap-2"><Video size={16} className="text-royal shrink-0" /> {t("মোট ক্লাস সংখ্যা", "Total classes")} <b className="ml-auto text-navy">{c.total_classes}</b></p>
+                    {c.lecture_sheets != null && (
+                      <p className="flex items-center gap-2"><BookOpen size={16} className="text-royal shrink-0" /> {t("প্রিন্টেড লেকচার শীট", "Printed lecture sheets")} <b className="ml-auto text-navy">{c.lecture_sheets} {t("টি", "sheets")}</b></p>
+                    )}
+                    <p className="flex items-center gap-2"><FileText size={16} className="text-royal shrink-0" /> {t("মোট পরীক্ষার সংখ্যা", "Total exams")} <b className="ml-auto text-navy">{c.total_exams}</b></p>
+                    {batchesOf(c.id).length > 0 && (
+                      <p className="flex items-center gap-2"><Users size={16} className="text-royal shrink-0" /> {t("ব্যাচ সংখ্যা", "Batches")} <b className="ml-auto text-navy">{batchesOf(c.id).length}</b></p>
+                    )}
                   </div>
-                )}
-                <div className="p-4 flex flex-col gap-2 flex-1">
-                  <h3 className="font-semibold text-navy">{t(c.title_bn, c.title_en)}</h3>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><Video size={14} /> {c.total_classes} {t("ক্লাস", "classes")}</p>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><FileText size={14} /> {c.total_exams} {t("পরীক্ষা", "exams")}</p>
-                  <p className="text-xs text-slate-400">{modeLabel(c.mode)}{batchesOf(c.id).length > 0 ? ` · ${batchesOf(c.id).length} ${t("ব্যাচ", "batches")}` : ""}</p>
-                  <div className="mt-auto pt-3 flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-emerald">{bdt(c.discounted_fee ?? c.fee, lang)}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs bg-royal/10 text-royal font-semibold px-2.5 py-1 rounded-full">{modeLabel(c.mode)}</span>
+                    <span className="ml-auto text-xl font-bold text-emerald">{bdt(c.discounted_fee ?? c.fee, lang)}</span>
                     {c.discounted_fee != null && <span className="text-sm line-through text-slate-400">{bdt(c.fee, lang)}</span>}
                   </div>
-                  <a href="/admission" className="mt-2 bg-navy text-white py-2 rounded-lg text-sm text-center">{t("ভর্তি হোন", "Enroll now")}</a>
+                  <div className="mt-auto pt-1 flex gap-2">
+                    <button onClick={() => setDetailCourse(c)} className="flex-1 bg-royal text-white py-2.5 rounded-xl text-sm font-semibold hover:opacity-90 transition">{t("বিস্তারিত দেখুন", "View details")}</button>
+                    <a href="/admission" className="flex-1 bg-red-500 text-white py-2.5 rounded-xl text-sm font-semibold text-center hover:opacity-90 transition">{t("এনরোল করুন", "Enroll now")}</a>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         </div>
       </section>
+
+      {/* Course detail modal — opened by "বিস্তারিত দেখুন" on a course card */}
+      {detailCourse && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setDetailCourse(null)}>
+          <div className="bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="relative aspect-video overflow-hidden bg-slate-100">
+              {detailCourse.banner_image_url || detailCourse.thumbnail_url ? (
+                <img src={detailCourse.banner_image_url || detailCourse.thumbnail_url} alt={t(detailCourse.title_bn, detailCourse.title_en)} className="w-full h-full object-cover object-center" />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-royal via-navy to-emerald flex flex-col items-center justify-center gap-1">
+                  <GraduationCap size={40} className="text-white/80" />
+                  <span className="text-white font-bold text-xl">{detailCourse.category}</span>
+                </div>
+              )}
+              <button aria-label="Close" onClick={() => setDetailCourse(null)} className="absolute top-3 right-3 bg-black/50 text-white p-2 rounded-full hover:bg-black/70"><X size={18} /></button>
+              <span className="absolute bottom-3 left-4 text-xs bg-white/90 text-navy font-semibold px-2.5 py-1 rounded-full shadow">{detailCourse.category}</span>
+              {isSampleCourse(detailCourse) && <span className="absolute bottom-3 right-4 text-xs bg-amber-400 text-navy font-semibold px-2.5 py-1 rounded-full shadow">{t("নমুনা কোর্স", "SAMPLE")}</span>}
+            </div>
+            <div className="p-5 sm:p-6 space-y-5">
+              <div>
+                <h3 className="text-2xl font-bold text-navy leading-snug">{t(detailCourse.title_bn, detailCourse.title_en)}</h3>
+                <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  <span className="text-xs bg-royal/10 text-royal font-semibold px-2.5 py-1 rounded-full">{modeLabel(detailCourse.mode)}</span>
+                  {detailCourse.duration && <span className="text-xs bg-slate-100 text-slate-600 font-medium px-2.5 py-1 rounded-full">{detailCourse.duration}</span>}
+                  {detailCourse.code && <span className="text-xs bg-slate-100 text-slate-600 font-medium px-2.5 py-1 rounded-full">{detailCourse.code}</span>}
+                </div>
+                {detailCourse.description && <p className="mt-3 text-slate-600 leading-relaxed whitespace-pre-line">{detailCourse.description}</p>}
+              </div>
+              <div className="bg-slate-50 rounded-2xl p-4 grid grid-cols-2 gap-3 text-sm text-slate-600">
+                <p className="flex items-center gap-2"><Video size={16} className="text-royal shrink-0" /> {t("মোট ক্লাস", "Total classes")} <b className="ml-auto text-navy">{detailCourse.total_classes}</b></p>
+                {detailCourse.lecture_sheets != null && (
+                  <p className="flex items-center gap-2"><BookOpen size={16} className="text-royal shrink-0" /> {t("লেকচার শীট", "Lecture sheets")} <b className="ml-auto text-navy">{detailCourse.lecture_sheets} {t("টি", "sheets")}</b></p>
+                )}
+                <p className="flex items-center gap-2"><FileText size={16} className="text-royal shrink-0" /> {t("মোট পরীক্ষা", "Total exams")} <b className="ml-auto text-navy">{detailCourse.total_exams}</b></p>
+                <p className="flex items-center gap-2"><Users size={16} className="text-royal shrink-0" /> {t("ব্যাচ", "Batches")} <b className="ml-auto text-navy">{batchesOf(detailCourse.id).length}</b></p>
+              </div>
+              {batchesOf(detailCourse.id).length > 0 && (
+                <div>
+                  <h4 className="font-bold text-navy mb-2">{t("ব্যাচসমূহ", "Batches")}</h4>
+                  <div className="space-y-2">
+                    {batchesOf(detailCourse.id).map((b) => (
+                      <div key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-100 bg-white px-3 py-2 text-sm">
+                        <span className="font-semibold text-navy">{b.name}</span>
+                        <span className="text-slate-500">{b.code}</span>
+                        <span className="text-xs bg-royal/10 text-royal font-medium px-2 py-0.5 rounded-full">{b.status}</span>
+                        {b.start_date && <span className="text-slate-500 ml-auto">{b.start_date}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="rounded-2xl border border-slate-100 p-4 space-y-1.5 text-sm">
+                <p className="flex justify-between"><span className="text-slate-500">{t("কোর্স ফি", "Course fee")}</span><b className="text-navy">{bdt(detailCourse.fee, lang)}</b></p>
+                {detailCourse.discounted_fee != null && (
+                  <p className="flex justify-between"><span className="text-slate-500">{t("ছাড়কৃত ফি", "Discounted fee")}</span><b className="text-emerald">{bdt(detailCourse.discounted_fee, lang)}</b></p>
+                )}
+                {detailCourse.admission_fee != null && (
+                  <p className="flex justify-between"><span className="text-slate-500">{t("ভর্তি ফি", "Admission fee")}</span><b className="text-navy">{bdt(detailCourse.admission_fee, lang)}</b></p>
+                )}
+              </div>
+              {detailCourse.features && detailCourse.features.length > 0 && (
+                <div>
+                  <h4 className="font-bold text-navy mb-2">{t("যা যা থাকছে", "What's included")}</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {detailCourse.features.map((f) => (
+                      <span key={f} className="text-xs bg-royal/10 text-royal font-medium px-2.5 py-1 rounded-full">{f}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {detailCourse.syllabus && (
+                <div>
+                  <h4 className="font-bold text-navy mb-2">{t("সিলেবাস", "Syllabus")}</h4>
+                  <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{detailCourse.syllabus}</p>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <a href="/admission" className="flex-1 bg-red-500 text-white py-3 rounded-xl text-sm font-semibold text-center hover:opacity-90 transition">{t("এনরোল করুন", "Enroll now")}</a>
+                <button onClick={() => setDetailCourse(null)} className="flex-1 border border-slate-300 py-3 rounded-xl text-sm font-semibold hover:bg-slate-50 transition">{t("বন্ধ করুন", "Close")}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* সফল যারা — real CMS testimonials when published, otherwise SAMPLE */}
       <section className="py-20 bg-white">
