@@ -33,17 +33,6 @@ const STATS: [string, string, string, string][] = [
 // NOTE: these are SAMPLE courses. The live Contest site published no course
 // names or fees (its course list showed a network error), so the owner must
 // replace them with the real Contest courses. They are labelled as samples.
-const courses = [
-  { bn: "এসএসসি সায়েন্স ফুল কোর্স", en: "SSC Science Full Course", cat: "SSC", classes: 90, exams: 30, fee: 6000, old: 8000, mode: "Online + Offline" },
-  { bn: "এইচএসসি সায়েন্স ফুল কোর্স", en: "HSC Science Full Course", cat: "HSC", classes: 120, exams: 40, fee: 9000, old: 12000, mode: "Online + Offline" },
-  { bn: "মেডিকেল ভর্তি প্রস্তুতি", en: "Medical Admission Prep", cat: "Admission", classes: 100, exams: 50, fee: 7500, old: 10000, mode: "Online" },
-  { bn: "ইঞ্জিনিয়ারিং ভর্তি প্রস্তুতি", en: "Engineering Admission Prep", cat: "Admission", classes: 110, exams: 45, fee: 8000, old: 11000, mode: "Offline" },
-];
-const faqs = [
-  { q: ["ভর্তি হতে কী কী লাগবে?", "What do I need to enroll?"], a: ["অনলাইন ভর্তি ফরম পূরণ করুন, তারপর আমাদের টিম আপনার সাথে যোগাযোগ করবে।", "Fill in the admission form. Our team will contact you to confirm."] },
-  { q: ["অনলাইন ও অফলাইন কী আলাদা?", "Online vs offline?"], a: ["দুই ক্ষেত্রেই একই সিলেবাস ও পরীক্ষা। শুধু ক্লাসের মাধ্যম আলাদা।", "Same syllabus and exams. Only the class format differs."] },
-  { q: ["কিস্তিতে ফি দেওয়া যায়?", "Can I pay in installments?"], a: ["হ্যাঁ, কোর্স অনুযায়ী কিস্তির সুবিধা আছে।", "Yes, installments are available on most courses."] },
-];
 
 // "সফল যারা" — SAMPLE entries only. The live Contest site published no
 // successful-student names/results, so these are placeholders, clearly
@@ -57,17 +46,15 @@ const SUCCESS_SAMPLES = [
   { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
   { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
 ];
-const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-BD") : n.toLocaleString("en-US"));
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
 
 export default function Home() {
   const [lang, setLang] = useState<Lang>("bn");
   const [open, setOpen] = useState(false);
-  const [faq, setFaq] = useState<number | null>(0);
   const [slide, setSlide] = useState(0);
   const t = (bn: string, en: string) => (lang === "bn" ? bn : en);
   const settings = getDB().settings;
-  const links = [["#courses", t("কোর্স", "Courses")], ["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("দৈনিক কুইজ", "Daily Quiz")], ["#faq", t("জিজ্ঞাসা", "FAQ")], ["#contact", t("যোগাযোগ", "Contact")]];
+  const links = [["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("দৈনিক কুইজ", "Daily Quiz")], ["#contact", t("যোগাযোগ", "Contact")]];
 
   // Dynamic CMS content (migration 011). Only published rows render; when
   // there are no CMS rows at all the page looks exactly as before.
@@ -83,15 +70,10 @@ export default function Home() {
   const announcements = bySection("announcement");
   const aboutContent = bySection("about")[0];
   const galleryItems = bySection("gallery");
-  const cmsFaqs = bySection("faq");
   const publishedTestimonials = cmsTestimonials.filter((x) => x.is_published);
   // A published hero row overrides the banner image only — no text or
   // buttons are shown on the banner itself, per the owner's request.
   const slides = heroContent?.image_url ? [heroContent.image_url] : SLIDES;
-  // Published CMS FAQ rows replace the built-in FAQ; otherwise it is unchanged.
-  const faqItems = cmsFaqs.length
-    ? cmsFaqs.map((f) => ({ q: [f.title, f.title], a: [f.body ?? "", f.body ?? ""] }))
-    : faqs;
 
   useEffect(() => {
     const id = setInterval(() => setSlide((s) => (s + 1) % slides.length), 5000);
@@ -153,39 +135,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Courses — SAMPLE entries; real Contest courses must be supplied by the owner */}
-      <section id="courses" className="py-20 bg-white">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="flex flex-col md:flex-row md:items-start gap-6">
-            <div>
-              <h2 className="text-3xl font-bold text-navy">{t("আমাদের কোর্স সমূহ", "Our Courses")}</h2>
-              <p className="mt-3 text-slate-600 max-w-2xl">{t("বিশ্ববিদ্যালয় ভর্তি প্রস্তুতি — বিশেষায়িত শিক্ষা, ব্যাপক পরীক্ষা সিরিজ ও ব্যক্তিগত কৌশল। নিচের কোর্সগুলো নমুনা; আসল কোর্সের নাম ও ফি মালিককে বসাতে হবে।", "University admission preparation — specialized instruction, an extensive testing series and individualized strategies. The courses below are samples; the owner must replace them with the real Contest course names and fees.")}</p>
-            </div>
-            <img src="/images/course-hero.svg" alt={t("কোর্স", "Courses")} className="hidden md:block h-28 w-auto ml-auto shrink-0" />
-          </div>
-          <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {courses.map((c) => (
-              <div key={c.en} className="bg-white rounded-xl overflow-hidden shadow-sm border flex flex-col">
-                <div className="h-28 bg-gradient-to-br from-royal to-navy flex items-end justify-between p-3">
-                  <span className="text-xs bg-white/20 text-white px-2 py-1 rounded">{c.cat}</span>
-                  <span className="text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা কোর্স", "SAMPLE")}</span>
-                </div>
-                <div className="p-4 flex flex-col gap-2 flex-1">
-                  <h3 className="font-semibold text-navy">{t(c.bn, c.en)}</h3>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><Video size={14} /> {c.classes} {t("ক্লাস", "classes")}</p>
-                  <p className="text-sm text-slate-500 flex items-center gap-1"><FileText size={14} /> {c.exams} {t("পরীক্ষা", "exams")}</p>
-                  <p className="text-xs text-slate-400">{c.mode}</p>
-                  <div className="mt-auto pt-3 flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-emerald">{bdt(c.fee, lang)}</span>
-                    <span className="text-sm line-through text-slate-400">{bdt(c.old, lang)}</span>
-                  </div>
-                  <a href="/admission" className="mt-2 bg-navy text-white py-2 rounded-lg text-sm text-center">{t("ভর্তি হোন", "Enroll now")}</a>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
       {/* সফল যারা — real CMS testimonials when published, otherwise SAMPLE */}
       <section className="py-20 bg-white">
@@ -302,19 +251,6 @@ export default function Home() {
 
 
 
-      <section id="faq" className="py-20 bg-mist">
-        <div className="max-w-3xl mx-auto px-4">
-          <h2 className="text-3xl font-bold text-navy mb-8">{t("সাধারণ জিজ্ঞাসা", "Frequently asked questions")}</h2>
-          {faqItems.map((f, i) => (
-            <div key={i} className="bg-white rounded-lg mb-3">
-              <button className="w-full flex justify-between items-center p-4 text-left font-medium" onClick={() => setFaq(faq === i ? null : i)}>
-                {t(f.q[0], f.q[1])} <ChevronDown className={faq === i ? "rotate-180" : ""} size={18} />
-              </button>
-              {faq === i && <p className="px-4 pb-4 text-slate-600">{t(f.a[0], f.a[1])}</p>}
-            </div>
-          ))}
-        </div>
-      </section>
 
       <footer id="contact" className="bg-navy text-slate-300 py-14">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-3 gap-8">
