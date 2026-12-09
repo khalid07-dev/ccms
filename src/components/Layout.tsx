@@ -1,4 +1,4 @@
-import { NavLink, Link, Outlet } from "react-router-dom";
+import { NavLink, Link, Outlet, Navigate } from "react-router-dom";
 import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award, Search as SearchIcon, ScrollText, PenLine } from "lucide-react";
 import { useAuth, type Role } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
@@ -34,8 +34,13 @@ export function isStaffRole(roles: Role[]) { return roles.some((r) => ["super_ad
 export function isAdminRole(roles: Role[]) { return roles.some((r) => ["super_admin", "admin"].includes(r)); }
 
 export default function Layout() {
-  const { session, roles, signOut, isSuperAdmin } = useAuth();
+  const { session, roles, signOut, isSuperAdmin, loading } = useAuth();
   const { lang, setLang, t } = useLang();
+  // Dashboard pages require a login. Without this guard anyone could open
+  // e.g. /courses directly while logged out, and every Supabase write
+  // would then fail with "permission denied" (RLS sees an anonymous user).
+  if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">{t("লোড হচ্ছে…", "Loading…")}</div>;
+  if (!session) return <Navigate to="/login" replace />;
   const staff = isStaffRole(roles);
   const shown = links.filter((l) => (!l.staff || staff) && (!l.super || isSuperAdmin));
   return (

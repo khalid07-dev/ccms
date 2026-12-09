@@ -191,6 +191,7 @@ export default function Home() {
                 </div>
                 <div className="p-5 flex flex-col gap-3 flex-1">
                   <h3 className="text-lg font-bold text-navy leading-snug">{t(c.title_bn, c.title_en)}</h3>
+                  {c.description && <p className="text-sm text-slate-500 leading-relaxed line-clamp-2">{c.description}</p>}
                   <div className="bg-slate-50 rounded-2xl p-3 space-y-2 text-sm text-slate-600">
                     <p className="flex items-center gap-2"><Video size={16} className="text-royal shrink-0" /> {t("মোট ক্লাস সংখ্যা", "Total classes")} <b className="ml-auto text-navy">{c.total_classes}</b></p>
                     {c.lecture_sheets != null && (
