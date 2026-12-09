@@ -7,7 +7,8 @@ import {
   saveCourseToSupabase, deleteCourseFromSupabase,
   saveCourseCustomFieldToSupabase, deleteCourseCustomFieldFromSupabase,
 } from "../lib/store";
-import { bdt, bnNum, type Course, type CourseCustomField } from "../lib/demo";
+import { bdt, bnNum, type Batch, type Course, type CourseCustomField } from "../lib/demo";
+import { supabase, isConfigured } from "../lib/supabase";
 import { Card, Badge, Empty, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import { isAdminRole } from "../components/Layout";
 
@@ -20,7 +21,53 @@ import { isAdminRole } from "../components/Layout";
 type CourseX = Course & { description?: string; thumbnail_url?: string; duration?: string };
 const cx = (c: Course): CourseX => c as CourseX;
 
+// Batch type in demo.ts has no end_date yet (see report spec) — carry it
+// locally so the Supabase end_date column still round-trips.
+type BatchX = Batch & { end_date?: string };
 const CAT_OPTIONS = ["SSC", "HSC", "Admission", "Medical Admission"];
+const bx = (b: Batch): BatchX => b as BatchX;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (id: string) => UUID_RE.test(id);
+
+// Supabase-first batch write (same pattern as saveCourseToSupabase in
+// store.ts): update when the id is a real UUID, else insert. Returns the
+// Supabase id or null on any failure (never throws).
+async function saveBatchToSupabase(b: BatchX): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = {
+      course_id: b.course_id, code: b.code, name: b.name,
+      teacher_id: b.teacher_id || null,
+      start_date: b.start_date || null, end_date: b.end_date || null,
+      capacity: b.capacity, status: b.status,
+    };
+    let res;
+    if (b.id && isUuid(b.id)) {
+      res = await supabase.from("batches").update(payload).eq("id", b.id).select("id").single();
+    } else {
+      res = await supabase.from("batches").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+async function deleteBatchFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("batches").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+interface BatchForm {
+  name: string; code: string; courseId: string; teacherId: string;
+  startDate: string; endDate: string; capacity: string;
+  status: "upcoming" | "running" | "completed";
+}
+const emptyBatchForm: BatchForm = {
+  name: "", code: "", courseId: "", teacherId: "",
+  startDate: "", endDate: "", capacity: "40", status: "upcoming",
+};
 const CF_TYPES: CourseCustomField["field_type"][] = ["text", "number", "date", "boolean", "textarea"];
 
 interface CourseForm {
@@ -70,8 +117,14 @@ export default function Courses() {
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
-  // Batch form (demo-only, unchanged behaviour)
-  const [bName, setBName] = useState(""); const [bCode, setBCode] = useState(""); const [bCourse, setBCourse] = useState("");
+  // Batch form (Phase D: full create/edit/delete, Supabase-first)
+  const [bForm, setBForm] = useState<BatchForm>(emptyBatchForm);
+  const [bEditingId, setBEditingId] = useState<string | null>(null);
+  const [bSelectedId, setBSelectedId] = useState<string | null>(null);
+  const [bSaving, setBSaving] = useState(false);
+  const [bSearch, setBSearch] = useState("");
+  const [bCourseFilter, setBCourseFilter] = useState("all");
+  const [bStatusFilter, setBStatusFilter] = useState("all");
   // Custom-field form (per selected course)
   const [cfName, setCfName] = useState(""); const [cfType, setCfType] = useState<CourseCustomField["field_type"]>("text");
   const [cfValue, setCfValue] = useState(""); const [cfEditingId, setCfEditingId] = useState<string | null>(null);
@@ -182,7 +235,92 @@ export default function Courses() {
     refresh();
   }
 
-  function addBatch(e: FormEvent) { e.preventDefault(); if (!bCourse) return; mutate((d) => { d.batches.push({ id: uid(), course_id: bCourse, code: bCode || "B-" + Date.now(), name: bName, status: "upcoming", capacity: 40 }); }); refresh(); setBName(""); setBCode(""); }
+  // ---- Batches (Phase D) ----
+  // A student belongs to a batch via students.batch_id OR an enrollment row.
+  const batchStudentIds = (batchId: string) => {
+    const ids = new Set<string>();
+    db.students.forEach((s) => { if (s.batch_id === batchId) ids.add(s.id); });
+    db.enrollments.forEach((e) => { if (e.batch_id === batchId) ids.add(e.student_id); });
+    return ids;
+  };
+  const batchStudents = (batchId: string) => {
+    const ids = batchStudentIds(batchId);
+    return db.students.filter((s) => ids.has(s.id));
+  };
+  const batchCount = (batchId: string) => batchStudentIds(batchId).size;
+  const setBF = <K extends keyof BatchForm>(k: K, v: BatchForm[K]) => setBForm((f) => ({ ...f, [k]: v }));
+  function startAddBatch() { setBEditingId(null); setBForm(emptyBatchForm); setNote(""); }
+  function startEditBatch(b: Batch) {
+    const x = bx(b);
+    setBEditingId(b.id);
+    setBForm({
+      name: b.name, code: b.code, courseId: b.course_id, teacherId: b.teacher_id ?? "",
+      startDate: b.start_date ?? "", endDate: x.end_date ?? "",
+      capacity: String(b.capacity), status: (b.status as BatchForm["status"]) || "upcoming",
+    });
+    setNote(""); window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  async function saveBatch(e: FormEvent) {
+    e.preventDefault();
+    if (!bForm.courseId || !bForm.name.trim()) return;
+    if (bForm.endDate && bForm.startDate && bForm.endDate < bForm.startDate) {
+      setNote(t("শেষের তারিখ শুরুর তারিখের আগে হতে পারে না।", "End date cannot be before start date."));
+      return;
+    }
+    setBSaving(true); setNote("");
+    const oldId = bEditingId;
+    const batch: BatchX = {
+      id: oldId ?? uid(), course_id: bForm.courseId, code: bForm.code.trim() || "B-" + Date.now(),
+      name: bForm.name.trim(), teacher_id: bForm.teacherId || undefined,
+      start_date: bForm.startDate || undefined, end_date: bForm.endDate || undefined,
+      status: bForm.status, capacity: Math.max(1, Number(bForm.capacity) || 40),
+    };
+    const realId = await saveBatchToSupabase(batch);
+    let finalId = batch.id;
+    if (realId) {
+      finalId = realId;
+      if (oldId && realId !== oldId) {
+        // Demo id replaced by the real Supabase id: re-point students and
+        // enrollments so later edits update, not re-insert.
+        mutate((d) => {
+          d.students.forEach((s) => { if (s.batch_id === oldId) s.batch_id = realId; });
+          d.enrollments.forEach((en) => { if (en.batch_id === oldId) en.batch_id = realId; });
+        });
+      }
+    } else {
+      setNote(t("Supabase-এ সংরক্ষণ হয়নি — ব্যাচটি স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।", "Could not save to Supabase — batch saved locally (demo) instead."));
+    }
+    batch.id = finalId;
+    mutate((d) => {
+      const i = d.batches.findIndex((x) => x.id === finalId || (oldId && x.id === oldId));
+      if (i >= 0) d.batches[i] = { ...(d.batches[i] as BatchX), ...batch } as Batch;
+      else d.batches.push(batch as Batch);
+    });
+    refresh(); setBSaving(false); setBEditingId(null); setBForm(emptyBatchForm);
+  }
+  async function delBatch(id: string) {
+    if (!window.confirm(t("এই ব্যাচটি মুছে ফেলতে চান? এতে ব্যাচের ভর্তি/উপস্থিতি রেকর্ড প্রভাবিত হতে পারে।", "Delete this batch? Its enrollment/attendance records may be affected."))) return;
+    await deleteBatchFromSupabase(id);
+    mutate((d) => {
+      d.batches = d.batches.filter((b) => b.id !== id);
+      d.enrollments = d.enrollments.filter((en) => en.batch_id !== id);
+      d.students.forEach((s) => { if (s.batch_id === id) s.batch_id = undefined; });
+    });
+    if (bSelectedId === id) setBSelectedId(null);
+    if (bEditingId === id) { setBEditingId(null); setBForm(emptyBatchForm); }
+    refresh();
+  }
+  const filteredBatches = db.batches.filter((b) => {
+    if (bCourseFilter !== "all" && b.course_id !== bCourseFilter) return false;
+    if (bStatusFilter !== "all" && b.status !== bStatusFilter) return false;
+    if (bSearch.trim()) {
+      const q = bSearch.trim().toLowerCase();
+      if (!`${b.name} ${b.code}`.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+  const selectedBatch = bSelectedId ? db.batches.find((b) => b.id === bSelectedId) : undefined;
+  const selectedBatchStudents = selectedBatch ? batchStudents(selectedBatch.id) : [];
 
   // ---- Custom fields ----
   function resetCfForm() { setCfName(""); setCfType("text"); setCfValue(""); setCfEditingId(null); }
@@ -362,10 +500,125 @@ export default function Courses() {
           </>
         )
       ) : (
-        <div className="grid md:grid-cols-2 gap-4">
-          <Card>{db.batches.map((b) => { const c = db.courses.find((x) => x.id === b.course_id); const n = db.students.filter((s) => s.batch_id === b.id).length; return (
-            <div key={b.id} className="flex justify-between gap-2 py-3 border-b last:border-0"><div><b>{b.name}</b> <span className="text-slate-400">· {b.code}</span><p className="text-sm text-slate-500">{c ? (lang === "bn" ? c.title_bn : c.title_en) : ""} · {bnNum(n, lang)}/{bnNum(b.capacity, lang)} {t("শিক্ষার্থী", "students")}</p></div><Badge tone={b.status === "running" ? "green" : "amber"}>{b.status}</Badge></div>); })}</Card>
-          {staff && <Card><h2 className="font-bold mb-3">{t("নতুন ব্যাচ", "New batch")}</h2><form onSubmit={addBatch} className="space-y-3"><select className={inputCls} value={bCourse} onChange={(e) => setBCourse(e.target.value)}><option value="">{t("কোর্স বেছে নিন", "Choose a course")}</option>{db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}</select><input className={inputCls} placeholder={t("ব্যাচের নাম *", "Batch name *")} value={bName} onChange={(e) => setBName(e.target.value)} required /><input className={inputCls} placeholder={t("কোড (যেমন SSC-26-B)", "Code")} value={bCode} onChange={(e) => setBCode(e.target.value)} /><button className={btnPrimary}>{t("যোগ করুন", "Add")}</button></form></Card>}
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input className={inputCls} placeholder={t("ব্যাচের নাম বা কোড দিয়ে খুঁজুন…", "Search by batch name or code…")} value={bSearch} onChange={(e) => setBSearch(e.target.value)} />
+            <select className={inputCls + " sm:max-w-[220px]"} value={bCourseFilter} onChange={(e) => setBCourseFilter(e.target.value)}>
+              <option value="all">{t("সব কোর্স", "All courses")}</option>
+              {db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}
+            </select>
+            <select className={inputCls + " sm:max-w-[180px]"} value={bStatusFilter} onChange={(e) => setBStatusFilter(e.target.value)}>
+              <option value="all">{t("সব স্ট্যাটাস", "All statuses")}</option>
+              <option value="upcoming">{t("আসন্ন", "Upcoming")}</option>
+              <option value="running">{t("চলমান", "Running")}</option>
+              <option value="completed">{t("সম্পন্ন", "Completed")}</option>
+            </select>
+            {staff && <button className={btnPrimary + " whitespace-nowrap"} onClick={startAddBatch}>{t("+ নতুন ব্যাচ", "+ New batch")}</button>}
+          </div>
+
+          <div className={`grid gap-4 ${staff ? "lg:grid-cols-5" : ""}`}>
+            <div className={staff ? "lg:col-span-3 space-y-4" : "space-y-4"}>
+              <Card>
+                {filteredBatches.length === 0 && <Empty text={t("কোনো ব্যাচ পাওয়া যায়নি।", "No batches found.")} />}
+                {filteredBatches.map((b) => {
+                  const c = db.courses.find((x) => x.id === b.course_id);
+                  const n = batchCount(b.id);
+                  const full = n >= b.capacity;
+                  return (
+                    <div key={b.id} className={`flex flex-wrap justify-between gap-2 py-3 border-b last:border-0 ${bSelectedId === b.id ? "bg-slate-50 -mx-2 px-2 rounded-lg" : ""}`}>
+                      <button className="text-left min-w-0 flex-1" onClick={() => setBSelectedId(bSelectedId === b.id ? null : b.id)}>
+                        <b>{b.name}</b> <span className="text-slate-400">· {b.code}</span>
+                        <p className="text-sm text-slate-500">
+                          {c ? (lang === "bn" ? c.title_bn : c.title_en) : ""} · {bnNum(n, lang)}/{bnNum(b.capacity, lang)} {t("শিক্ষার্থী", "students")}
+                          {full && <span className="text-red-600 font-medium"> · {t("পূর্ণ", "Full")}</span>}
+                        </p>
+                        <p className="text-sm text-slate-500">
+                          {teacherName(b.teacher_id) ? `${t("শিক্ষক", "Teacher")}: ${teacherName(b.teacher_id)} · ` : ""}
+                          {b.start_date ?? "—"}{bx(b).end_date ? ` ${t("থেকে", "to")} ${bx(b).end_date}` : ""}
+                        </p>
+                      </button>
+                      <div className="flex items-start gap-2 shrink-0">
+                        <Badge tone={b.status === "running" ? "green" : b.status === "completed" ? "slate" : "amber"}>
+                          {b.status === "running" ? t("চলমান", "Running") : b.status === "completed" ? t("সম্পন্ন", "Completed") : t("আসন্ন", "Upcoming")}
+                        </Badge>
+                        {staff && <button className={btnGhost + " !px-3 !py-1 text-sm"} onClick={() => startEditBatch(b)}>{t("সম্পাদনা", "Edit")}</button>}
+                        {staff && <button className={btnGhost + " !px-3 !py-1 text-sm text-red-600"} onClick={() => delBatch(b.id)}>{t("মুছুন", "Delete")}</button>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </Card>
+
+              {selectedBatch && (
+                <Card>
+                  <div className="flex justify-between items-start gap-2">
+                    <h2 className="font-bold">{selectedBatch.name} <span className="text-slate-400 font-normal">· {selectedBatch.code}</span></h2>
+                    <button className={btnGhost + " !px-3 !py-1 text-sm"} onClick={() => setBSelectedId(null)}>×</button>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {bnNum(selectedBatchStudents.length, lang)} {t("জন শিক্ষার্থী", "students")} · {t("আসন", "Capacity")} {bnNum(selectedBatch.capacity, lang)}
+                    {selectedBatch.teacher_id && teacherName(selectedBatch.teacher_id) && <span> · {t("শিক্ষক", "Teacher")}: {teacherName(selectedBatch.teacher_id)}</span>}
+                  </p>
+                  {selectedBatchStudents.length === 0 ? (
+                    <Empty text={t("এই ব্যাচে এখনো কোনো শিক্ষার্থী নেই।", "No students in this batch yet.")} />
+                  ) : (
+                    <div className="overflow-x-auto mt-3">
+                      <table className="w-full text-sm">
+                        <thead><tr className="text-left text-slate-500 border-b"><th className="py-2 pr-2">{t("নাম", "Name")}</th><th className="py-2 pr-2">{t("আইডি", "ID")}</th><th className="py-2 pr-2">{t("মোবাইল", "Mobile")}</th><th className="py-2 pr-2">{t("শ্রেণি", "Class")}</th></tr></thead>
+                        <tbody>
+                          {selectedBatchStudents.map((s) => (
+                            <tr key={s.id} className="border-t">
+                              <td className="py-2 pr-2 font-medium">{s.full_name}</td>
+                              <td className="py-2 pr-2">{s.student_id}</td>
+                              <td className="py-2 pr-2">{s.mobile}</td>
+                              <td className="py-2 pr-2">{s.class_level ?? "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              )}
+            </div>
+
+            {staff && (
+              <Card className="lg:col-span-2 h-fit lg:sticky lg:top-4">
+                <h2 className="font-bold mb-3">{bEditingId ? t("ব্যাচ সম্পাদনা", "Edit batch") : t("নতুন ব্যাচ", "New batch")}</h2>
+                <form onSubmit={saveBatch} className="space-y-3">
+                  <div><label className="text-sm font-medium">{t("কোর্স *", "Course *")}</label>
+                    <select className={inputCls} value={bForm.courseId} onChange={(e) => setBF("courseId", e.target.value)} required>
+                      <option value="">{t("কোর্স বেছে নিন", "Choose a course")}</option>
+                      {db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}
+                    </select></div>
+                  <div><label className="text-sm font-medium">{t("ব্যাচের নাম *", "Batch name *")}</label><input className={inputCls} value={bForm.name} onChange={(e) => setBF("name", e.target.value)} required /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><label className="text-sm font-medium">{t("কোড", "Code")}</label><input className={inputCls} value={bForm.code} onChange={(e) => setBF("code", e.target.value)} placeholder="SSC-26-B" /></div>
+                    <div><label className="text-sm font-medium">{t("আসন সংখ্যা", "Capacity")}</label><input className={inputCls} type="number" min={1} value={bForm.capacity} onChange={(e) => setBF("capacity", e.target.value)} /></div>
+                  </div>
+                  <div><label className="text-sm font-medium">{t("শিক্ষক", "Teacher")}</label>
+                    <select className={inputCls} value={bForm.teacherId} onChange={(e) => setBF("teacherId", e.target.value)}>
+                      <option value="">{t("— কোনো শিক্ষক নয় —", "— None —")}</option>
+                      {db.teachers.map((x) => <option key={x.id} value={x.id}>{x.full_name} ({x.subject})</option>)}
+                    </select></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><label className="text-sm font-medium">{t("শুরুর তারিখ", "Start date")}</label><input className={inputCls} type="date" value={bForm.startDate} onChange={(e) => setBF("startDate", e.target.value)} /></div>
+                    <div><label className="text-sm font-medium">{t("শেষের তারিখ", "End date")}</label><input className={inputCls} type="date" value={bForm.endDate} onChange={(e) => setBF("endDate", e.target.value)} /></div>
+                  </div>
+                  <div><label className="text-sm font-medium">{t("স্ট্যাটাস", "Status")}</label>
+                    <select className={inputCls} value={bForm.status} onChange={(e) => setBF("status", e.target.value as BatchForm["status"])}>
+                      <option value="upcoming">{t("আসন্ন", "Upcoming")}</option>
+                      <option value="running">{t("চলমান", "Running")}</option>
+                      <option value="completed">{t("সম্পন্ন", "Completed")}</option>
+                    </select></div>
+                  <div className="flex gap-2">
+                    <button className={btnPrimary} disabled={bSaving}>{bSaving ? t("সংরক্ষণ হচ্ছে…", "Saving…") : bEditingId ? t("আপডেট করুন", "Update") : t("যোগ করুন", "Add")}</button>
+                    {bEditingId && <button type="button" className={btnGhost} onClick={() => { setBEditingId(null); setBForm(emptyBatchForm); }}>{t("বাতিল", "Cancel")}</button>}
+                  </div>
+                </form>
+              </Card>
+            )}
+          </div>
         </div>
       )}
       {tab === "batches" && db.batches.length === 0 && <Empty text={t("কোনো ব্যাচ নেই।", "No batches.")} />}

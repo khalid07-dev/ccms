@@ -15,6 +15,9 @@ import Attendance from "./pages/Attendance";
 import Exams from "./pages/Exams";
 import Fees from "./pages/Fees";
 import Materials from "./pages/Materials";
+import Assignments from "./pages/Assignments";
+import Search from "./pages/Search";
+import ActivityLog from "./pages/ActivityLog";
 import Notices from "./pages/Notices";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
@@ -60,6 +63,9 @@ export default function App() {
               <Route path="/cms" element={<CMS />} />
               <Route path="/finance" element={<Finance />} />
               <Route path="/materials" element={<Materials />} />
+              <Route path="/assignments" element={<Assignments />} />
+              <Route path="/search" element={<Search />} />
+              <Route path="/activity-log" element={<ActivityLog />} />
               <Route path="/notices" element={<Notices />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/settings" element={<Settings />} />

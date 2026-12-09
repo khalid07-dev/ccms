@@ -10,7 +10,12 @@ export type PermKey =
   | "can_quiz"
   | "can_content"
   | "can_routine"
-  | "can_reports";
+  | "can_reports"
+  | "can_attendance"
+  | "can_exams"
+  | "can_finance"
+  | "can_settings"
+  | "can_admins";
 
 export type AdminPerms = Record<PermKey, boolean>;
 
@@ -23,6 +28,11 @@ export const PERM_KEYS: PermKey[] = [
   "can_content",
   "can_routine",
   "can_reports",
+  "can_attendance",
+  "can_exams",
+  "can_finance",
+  "can_settings",
+  "can_admins",
 ];
 
 export const PERM_LABELS: Record<PermKey, { bn: string; en: string }> = {
@@ -34,6 +44,11 @@ export const PERM_LABELS: Record<PermKey, { bn: string; en: string }> = {
   can_content: { bn: "কনটেন্ট", en: "Content" },
   can_routine: { bn: "রুটিন", en: "Routine" },
   can_reports: { bn: "রিপোর্ট", en: "Reports" },
+  can_attendance: { bn: "উপস্থিতি", en: "Attendance" },
+  can_exams: { bn: "পরীক্ষা", en: "Exams" },
+  can_finance: { bn: "অর্থ / হিসাব", en: "Finance" },
+  can_settings: { bn: "সেটিংস", en: "Settings" },
+  can_admins: { bn: "অ্যাডমিন পরিচালনা", en: "Admin management" },
 };
 
 export const DEFAULT_ADMIN_PERMS: AdminPerms = {
@@ -45,6 +60,11 @@ export const DEFAULT_ADMIN_PERMS: AdminPerms = {
   can_content: true,
   can_routine: true,
   can_reports: true,
+  can_attendance: true,
+  can_exams: true,
+  can_finance: true,
+  can_settings: true,
+  can_admins: true,
 };
 
 // Normalise a raw jsonb permissions value: missing keys fall back to true

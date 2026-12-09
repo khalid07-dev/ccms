@@ -28,11 +28,52 @@ export async function loadFromSupabase(): Promise<DB | null> {
     if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
     if (students.data?.length) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "" }));
     if (admissions.data?.length) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10) }));
-    if (batches.data?.length) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", status: b.status, capacity: b.capacity }));
-    // Quizzes (002) + settings, if those tables exist
-    const q = await supabase.from("quizzes").select("*, quiz_questions(*)").order("date", { ascending: false }).limit(50);
+    if (batches.data?.length) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", end_date: b.end_date || "", status: b.status, capacity: b.capacity }));
+    // Phase D: attendance (003) — best-effort, only replace when rows return.
+    const att = await supabase.from("attendance").select("*").limit(500);
+    if (!att.error && att.data?.length) d.attendance = att.data.map((a: any) => ({ id: a.id, batch_id: a.batch_id, date: (a.att_date || "").slice(0, 10), student_id: a.student_id, status: a.status }));
+    // Quizzes (002) + settings, if those tables exist.
+    // 016 hardening: quiz_questions no longer lets students read
+    // correct_index (the old "signed-in read" policy is gone), so questions
+    // are loaded per quiz WITHOUT the embedded quiz_questions join:
+    //   - staff / teacher: direct quiz_questions select (table RLS still
+    //     allows them) — answers included, as QuizCreate/QuizTake need them.
+    //   - students: get_quiz_questions() RPC, which omits correct_index
+    //     (answer is stored as -1 = unknown); scoring stays server-side
+    //     via submit_quiz_attempt (010), so the client never sees the key.
+    //   - if the RPC does not exist yet (016 not run on this DB), fall back
+    //     to the old embedded select so quiz taking keeps working on older
+    //     databases (answers remain exposed there until 016 is run).
+    const q = await supabase.from("quizzes").select("*").order("quiz_date", { ascending: false }).limit(50);
     if (!q.error && q.data?.length) {
-      d.quizzes = q.data.map((x: any) => ({ id: x.id, title: x.title, subject: x.subject, batch_id: x.batch_id || "", date: x.quiz_date, time_limit_min: x.time_limit_min, questions: (x.quiz_questions || []).sort((a: any, b: any) => a.order_no - b.order_no).map((qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks })), description: x.description || undefined, category: x.category || "general", start_at: x.start_at || undefined, end_at: x.end_at || undefined, attempt_limit: x.attempt_limit ?? 1, negative_mark: Number(x.negative_mark ?? 0), pass_mark: Number(x.pass_mark ?? 0), is_active: x.is_active !== false }));
+      let staff = false;
+      try {
+        const { data: roleData } = await supabase.rpc("my_roles");
+        if (Array.isArray(roleData)) staff = roleData.some((r: unknown) => ["super_admin", "admin", "teacher"].includes(String(r)));
+      } catch { /* not staff-detectable: treat as student path */ }
+      const mapStaffQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks });
+      const mapRpcQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: -1, marks: qq.marks });
+      const loadQuestionsLegacy = async (quizId: string) => {
+        if (!supabase) return [];
+        const emb = await supabase.from("quizzes").select("*, quiz_questions(*)").eq("id", quizId).single();
+        if (emb.error || !emb.data) return [];
+        return (emb.data.quiz_questions || []).sort((a: any, b: any) => a.order_no - b.order_no).map(mapStaffQ);
+      };
+      const loaded: Quiz[] = [];
+      for (const x of q.data as any[]) {
+        let questions: Quiz["questions"] = [];
+        if (staff) {
+          const qq = await supabase.from("quiz_questions").select("*").eq("quiz_id", x.id).order("order_no");
+          if (!qq.error && qq.data) questions = qq.data.map(mapStaffQ);
+          else questions = await loadQuestionsLegacy(x.id);
+        } else {
+          const rpc = await supabase.rpc("get_quiz_questions", { p_quiz_id: x.id });
+          if (!rpc.error && Array.isArray(rpc.data)) questions = rpc.data.map(mapRpcQ);
+          else questions = await loadQuestionsLegacy(x.id);
+        }
+        loaded.push({ id: x.id, title: x.title, subject: x.subject, batch_id: x.batch_id || "", date: x.quiz_date, time_limit_min: x.time_limit_min, questions, description: x.description || undefined, category: x.category || "general", start_at: x.start_at || undefined, end_at: x.end_at || undefined, attempt_limit: x.attempt_limit ?? 1, negative_mark: Number(x.negative_mark ?? 0), pass_mark: Number(x.pass_mark ?? 0), is_active: x.is_active !== false });
+      }
+      d.quizzes = loaded;
     }
     // Question bank (010) — best-effort; skip silently if the table/migration
     // does not exist yet. Only replace when the query succeeds.

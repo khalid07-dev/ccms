@@ -5,7 +5,7 @@ import { useLang } from "../contexts/LangContext";
 import { supabase } from "../lib/supabase";
 import {
   DEFAULT_ADMIN_PERMS, PERM_KEYS, PERM_LABELS, loadAdminRows, saveDemoAdminRows,
-  type AdminPerms, type AdminRow,
+  canPerm, type AdminPerms, type AdminRow,
 } from "../lib/permissions";
 import { Card, Badge, Empty, inputCls, btnPrimary, btnGhost } from "../components/ui";
 
@@ -13,7 +13,7 @@ const NO_ACCOUNT_MSG_BN = "oi email e age site e account khulte hobe — age oi 
 const NO_ACCOUNT_MSG_EN = "No account exists for that email yet — ask them to sign up on the site first, then make them an admin.";
 
 export default function Admins() {
-  const { session, roles, loading, isSuperAdmin } = useAuth();
+  const { session, roles, loading, isSuperAdmin, perms } = useAuth();
   const { t, lang } = useLang();
   const [rows, setRows] = useState<AdminRow[]>([]);
   const [busy, setBusy] = useState(false);
@@ -29,6 +29,9 @@ export default function Admins() {
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (!isSuperAdmin) return <Navigate to="/dashboard" replace />;
+  // can_admins for completeness (super_admin always passes canPerm, so this
+  // is a no-op for them — the isSuperAdmin check above is the real gate).
+  if (!canPerm(perms, "can_admins", roles)) return <Navigate to="/dashboard" replace />;
 
   const permLabel = (k: (typeof PERM_KEYS)[number]) => (lang === "bn" ? PERM_LABELS[k].bn : PERM_LABELS[k].en);
 

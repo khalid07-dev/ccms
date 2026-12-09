@@ -3,20 +3,17 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
-import { isAdminRole } from "../components/Layout";
+import { canPerm } from "../lib/permissions";
 import {
   loadCMSContents, loadTestimonials, saveCMSContent, deleteCMSContent,
   saveTestimonial, deleteTestimonial, uploadCMSImage,
   type WebsiteContent, type Testimonial,
 } from "../lib/cms";
 
-// Staff-only page. Content-editing gate:
+// Staff-only page. Content-editing gate (canPerm, Phase D):
 //  - super_admin is always allowed.
-//  - admin is allowed when their admin permissions allow content. The
-//    AuthContext currently exposes roles only (no per-admin permission set
-//    exists in this codebase), so admin is allowed by default. If a
-//    permissions field is ever added to AuthContext, gate the admin branch
-//    on it here (e.g. perms.includes("content")) instead of allowing all.
+//  - admin is allowed only when their admin permissions allow content
+//    (can_content); an admin without it is sent back to the dashboard.
 //  - Every other role (accountant / teacher / student / guardian) is sent
 //    back to the dashboard. RLS in migration 011 is the real enforcement:
 //    only staff (super_admin / admin) can write website_contents/testimonials.
@@ -50,7 +47,7 @@ const TAB_SECTIONS: Record<TabId, string[]> = {
 const CONTACT_KEYS = ["phone", "email", "address", "facebook", "whatsapp", "linkedin"];
 
 export default function CMS() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, perms } = useAuth();
   const { t } = useLang();
   const [tab, setTab] = useState<TabId>("hero");
   const [contents, setContents] = useState<WebsiteContent[]>([]);
@@ -68,7 +65,7 @@ export default function CMS() {
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
-  if (!isAdminRole(roles)) return <Navigate to="/dashboard" replace />;
+  if (!canPerm(perms, "can_content", roles)) return <Navigate to="/dashboard" replace />;
 
   const sections = TAB_SECTIONS[tab];
   const items = contents.filter((c) => sections.includes(c.section));

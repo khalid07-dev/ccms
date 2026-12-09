@@ -4,6 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, mutate, uid, teacherSalarySummary } from "../lib/store";
 import { bdt, bnNum, todayISO, type DB, type Expense } from "../lib/demo";
+import { canPerm } from "../lib/permissions";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
   financeSummary, dueList, monthlyIncome, yearlyIncome, incomeVsExpense,
@@ -27,7 +28,7 @@ function exportCSV(header: string[], rows: (string | number)[][], filename: stri
 }
 
 export default function Finance() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, perms } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [expenses, setExpenses] = useState<Expense[]>(db.expenses ?? []);
@@ -49,7 +50,9 @@ export default function Finance() {
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "accountant"].includes(r));
-  if (!staff) return <Navigate to="/dashboard" replace />;
+  // Perm gate (Phase D): super_admin always passes and accountants keep
+  // access; an admin needs can_finance. Others go back to the dashboard.
+  if (!staff || (!canPerm(perms, "can_finance", roles) && !roles.includes("accountant"))) return <Navigate to="/dashboard" replace />;
 
   const s = financeSummary(db);
   const dues = dueList(db);

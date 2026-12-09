@@ -1,5 +1,5 @@
 import { NavLink, Link, Outlet } from "react-router-dom";
-import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award } from "lucide-react";
+import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award, Search as SearchIcon, ScrollText, PenLine } from "lucide-react";
 import { useAuth, type Role } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 
@@ -19,6 +19,9 @@ const links: { to: string; bn: string; en: string; icon: any; staff?: boolean; s
   { to: "/quiz/results", bn: "কুইজ ফলাফল", en: "Quiz Results", icon: Award },
   { to: "/quiz/leaderboard", bn: "কুইজ র‍্যাংকিং", en: "Quiz Ranking", icon: ClipboardList },
   { to: "/materials", bn: "স্টাডি ম্যাটেরিয়াল", en: "Study Materials", icon: Library },
+  { to: "/assignments", bn: "অ্যাসাইনমেন্ট", en: "Assignments", icon: PenLine },
+  { to: "/search", bn: "গ্লোবাল সার্চ", en: "Global Search", icon: SearchIcon, staff: true },
+  { to: "/activity-log", bn: "অ্যাক্টিভিটি লগ", en: "Activity Log", icon: ScrollText, super: true },
   { to: "/notices", bn: "নোটিশ", en: "Notices", icon: Megaphone },
   { to: "/cms", bn: "ওয়েবসাইট CMS", en: "Website CMS", icon: LayoutTemplate, staff: true },
   { to: "/reports", bn: "রিপোর্ট", en: "Reports", icon: BarChart3, staff: true },

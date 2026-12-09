@@ -7,7 +7,7 @@ export const bdt = (n: number, l: Lang = "bn") => "৳" + bnNum(n, l);
 export const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export interface Course { id: string; slug: string; title_bn: string; title_en: string; category: string; description?: string; thumbnail_url?: string; duration?: string; fee: number; discounted_fee?: number; total_classes: number; total_exams: number; mode: string; is_published: boolean; sample?: boolean; code?: string; banner_image_url?: string; admission_fee?: number; start_date?: string; end_date?: string; teacher_id?: string; status?: "active" | "inactive"; features?: string[]; syllabus?: string; custom_fields?: CourseCustomField[]; }
-export interface Batch { id: string; course_id: string; code: string; name: string; teacher_id?: string; start_date?: string; status: string; capacity: number; }
+export interface Batch { id: string; course_id: string; code: string; name: string; teacher_id?: string; start_date?: string; end_date?: string; status: string; capacity: number; }
 export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; status: string; batch_id?: string; admission_id?: string; admission_year?: number; registration_no?: string; academic_year_id?: string; }
 export interface AcademicYear { id: string; name: string; start_date?: string; end_date?: string; is_current: boolean; }
 export interface StudentEnrollment { id: string; student_id: string; batch_id: string; course_id: string; academic_year_id?: string; enrolled_at?: string; status: string; }
