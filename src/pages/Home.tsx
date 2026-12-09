@@ -50,9 +50,12 @@ const faqs = [
 // labelled নমুনা. The owner must replace them with real successful
 // students (via CMS Testimonials) — never present samples as real people.
 const SUCCESS_SAMPLES = [
-  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], init: "র", color: "bg-royal", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
-  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], init: "ত", color: "bg-emerald", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
-  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], init: "স", color: "bg-amber-500", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
+  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
+  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
+  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
+  { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
+  { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
+  { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
 ];
 const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-BD") : n.toLocaleString("en-US"));
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
@@ -209,10 +212,11 @@ export default function Home() {
                   <div className={`w-14 h-14 rounded-full ${x.color} text-white grid place-items-center text-xl font-bold`}>{x.init}</div>
                   <div>
                     <div className="font-semibold text-navy">{t(x.name[0], x.name[1])}</div>
-                    <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])}</div>
+                    <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])} · {t(x.year[0], x.year[1])}</div>
                   </div>
                 </div>
-                <p className="mt-4 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
+                <div className="mt-3 text-amber-500">★★★★★</div>
+                <p className="mt-2 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
               </div>
             ))}
           </div>
