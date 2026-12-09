@@ -23,8 +23,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const uid = session?.user.id;
   useEffect(() => {
     if (!supabase || !uid) return;
-    supabase.from("user_roles").select("role").eq("user_id", uid)
-      .then(({ data }) => setRolesState({ uid, roles: (data ?? []).map((r) => r.role as Role) }));
+    let cancelled = false;
+    // Roles via the SECURITY DEFINER my_roles() RPC first (RLS-proof),
+    // falling back to the direct user_roles read.
+    supabase.rpc("my_roles").then(({ data, error }) => {
+      if (cancelled) return;
+      if (!error && Array.isArray(data)) {
+        setRolesState({ uid, roles: data as Role[] });
+      } else {
+        supabase.from("user_roles").select("role").eq("user_id", uid)
+          .then(({ data: d2 }) => { if (!cancelled) setRolesState({ uid, roles: (d2 ?? []).map((r) => r.role as Role) }); });
+      }
+    });
+    return () => { cancelled = true; };
   }, [uid]);
 
   const rolesReady = !uid || rolesState?.uid === uid;
