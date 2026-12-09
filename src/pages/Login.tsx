@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, Link } from "react-router-dom";
-import { GraduationCap } from "lucide-react";
+
 import { supabase, isConfigured } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -36,7 +36,7 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-mist grid place-items-center px-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8">
-        <Link to="/" className="flex items-center gap-2 font-bold text-navy text-lg mb-6"><GraduationCap className="text-emerald" /> দিশারী একাডেমি</Link>
+        <Link to="/" className="flex items-center gap-2 font-bold text-navy text-lg mb-6"><img src="/images/logo.webp" alt="Contest Coaching" className="h-10 w-auto" /> কনটেস্ট কোচিং</Link>
         {!isConfigured ? (
           <p className="text-sm text-red-600">Supabase এখনো সেটআপ হয়নি। .env ফাইলে VITE_SUPABASE_URL ও VITE_SUPABASE_ANON_KEY দিন।</p>
         ) : (
