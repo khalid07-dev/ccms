@@ -25,6 +25,28 @@ export default function Dashboard() {
     { icon: UserPlus, label: t("অপেক্ষমাণ ভর্তি", "Pending admissions"), value: bnNum(pending, lang), tone: "bg-amber-100 text-amber-700" },
     { icon: Wallet, label: t("ফি আদায়", "Fees collected"), value: bdt(collected, lang), tone: "bg-violet-100 text-violet-700" },
   ];
+  const now = new Date();
+  const thisMonth = db.admissions.filter((a) => { const d = new Date(a.created_at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }).length;
+  const currentYear = (db.academicYears || []).find((y) => y.is_current)?.name || String(now.getFullYear());
+  const totalStudents = db.students.length;
+  const activeStudents = db.students.filter((s) => s.status === "active").length;
+  const inactiveStudents = db.students.filter((s) => s.status === "inactive" || s.status === "archived").length;
+  const currentStudents = db.students.filter((s) => s.status === "active" && (String(s.admission_year) === currentYear || (db.academicYears || []).find((y) => y.id === s.academic_year_id)?.name === currentYear)).length;
+  const yearCounts = (() => {
+    const m = new Map<string, number>();
+    db.students.forEach((s) => { const y = s.admission_year ? String(s.admission_year) : t("অজানা", "Unknown"); m.set(y, (m.get(y) || 0) + 1); });
+    return [...m.entries()].sort((a, b) => Number(b[0]) - Number(a[0]));
+  })();
+  const batchCounts = db.batches.map((b) => ({ name: b.name, count: db.students.filter((s) => s.batch_id === b.id).length }));
+  const maxYear = Math.max(1, ...yearCounts.map(([, c]) => c));
+  const maxBatch = Math.max(1, ...batchCounts.map((b) => b.count));
+  const studentStats = [
+    { label: t("মোট শিক্ষার্থী", "Total students"), value: totalStudents },
+    { label: t("বর্তমান শিক্ষার্থী", "Current students") + ` (${currentYear})`, value: currentStudents },
+    { label: t("এই মাসে নতুন ভর্তি", "New admissions this month"), value: thisMonth },
+    { label: t("সক্রিয়", "Active"), value: activeStudents },
+    { label: t("নিষ্ক্রিয় / আর্কাইভ", "Inactive / archived"), value: inactiveStudents },
+  ];
   return (
     <div className="space-y-6">
       <Reveal><div><h1 className="text-2xl md:text-3xl font-bold text-navy">{t("ড্যাশবোর্ড", "Dashboard")}</h1>
@@ -36,6 +58,41 @@ export default function Dashboard() {
           </motion.div>
         ))}
       </div>
+      {/* Student statistics — Phase A */}
+      <Reveal><Card>
+        <h2 className="font-bold text-navy mb-4">{t("শিক্ষার্থী পরিসংখ্যান", "Student statistics")}</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {studentStats.map((s) => (
+            <div key={s.label} className="rounded-xl bg-mist p-4 text-center">
+              <div className="text-2xl font-bold text-navy">{bnNum(s.value, lang)}</div>
+              <div className="text-xs text-slate-500 mt-1">{s.label}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid md:grid-cols-2 gap-6 mt-6">
+          <div>
+            <h3 className="font-semibold text-navy mb-3">{t("বছর অনুযায়ী শিক্ষার্থী", "Students by admission year")}</h3>
+            {yearCounts.length ? yearCounts.map(([y, c]) => (
+              <div key={y} className="flex items-center gap-3 py-1.5 text-sm">
+                <span className="w-14 shrink-0 font-medium">{y}</span>
+                <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-royal rounded-full" style={{ width: `${Math.round((c / maxYear) * 100)}%` }} /></div>
+                <span className="w-8 text-right font-semibold">{bnNum(c, lang)}</span>
+              </div>
+            )) : <p className="text-sm text-slate-500">{t("কোনো তথ্য নেই।", "No data.")}</p>}
+          </div>
+          <div>
+            <h3 className="font-semibold text-navy mb-3">{t("ব্যাচ অনুযায়ী শিক্ষার্থী", "Students by batch")}</h3>
+            {batchCounts.length ? batchCounts.map((b) => (
+              <div key={b.name} className="flex items-center gap-3 py-1.5 text-sm">
+                <span className="w-28 shrink-0 font-medium truncate">{b.name}</span>
+                <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald rounded-full" style={{ width: `${Math.round((b.count / maxBatch) * 100)}%` }} /></div>
+                <span className="w-8 text-right font-semibold">{bnNum(b.count, lang)}</span>
+              </div>
+            )) : <p className="text-sm text-slate-500">{t("কোনো তথ্য নেই।", "No data.")}</p>}
+          </div>
+        </div>
+        <Link to="/students" className="text-royal text-sm font-medium inline-block mt-4">{t("সব শিক্ষার্থী দেখুন →", "View all students →")}</Link>
+      </Card></Reveal>
       <div className="grid md:grid-cols-2 gap-4">
         <Reveal><Card>
           <h2 className="font-bold text-navy mb-3">{t("আজকের কুইজ", "Today's quiz")}</h2>

@@ -8,7 +8,9 @@ export const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export interface Course { id: string; slug: string; title_bn: string; title_en: string; category: string; fee: number; discounted_fee?: number; total_classes: number; total_exams: number; mode: string; is_published: boolean; sample?: boolean; }
 export interface Batch { id: string; course_id: string; code: string; name: string; teacher_id?: string; start_date?: string; status: string; capacity: number; }
-export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; status: string; batch_id?: string; }
+export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; status: string; batch_id?: string; admission_id?: string; admission_year?: number; registration_no?: string; academic_year_id?: string; }
+export interface AcademicYear { id: string; name: string; start_date?: string; end_date?: string; is_current: boolean; }
+export interface StudentEnrollment { id: string; student_id: string; batch_id: string; course_id: string; academic_year_id?: string; enrolled_at?: string; status: string; }
 export interface Teacher { id: string; full_name: string; subject: string; bio?: string; phone?: string; }
 export interface Admission { id: string; application_no: string; student_name: string; father_name?: string; mother_name?: string; mobile: string; email?: string; class_level?: string; course_id?: string; course_mode?: string; status: "pending" | "approved" | "rejected"; created_at: string; }
 export interface RoutineItem { day: string; time: string; subject: string; batch: string; teacher: string; }
@@ -28,6 +30,7 @@ export interface DB {
   admissions: Admission[]; routines: RoutineItem[]; attendance: AttendanceRec[];
   exams: Exam[]; examResults: ExamResult[]; fees: FeeStructure[]; payments: Payment[];
   materials: Material[]; notices: Notice[]; quizzes: Quiz[]; attempts: QuizAttempt[];
+  academicYears: AcademicYear[]; enrollments: StudentEnrollment[];
   settings: { hero_bn: string; hero_en: string; phone: string; email: string; address: string };
 }
 
@@ -43,11 +46,22 @@ export const seedDB = (): DB => ({
     { id: "b3", course_id: "c3", code: "MED-26-A", name: "মেডিকেল ব্যাচ এ", start_date: "2026-02-01", status: "upcoming", capacity: 35 },
   ],
   students: [
-    { id: "s1", student_id: "STU-2026-00001", full_name: "আরিফ হোসেন", mobile: "01711111111", email: "arif@example.com", class_level: "SSC", group_name: "Science", institution: "রাজশাহী স্কুল", status: "active", batch_id: "b1" },
-    { id: "s2", student_id: "STU-2026-00002", full_name: "তানিয়া আক্তার", mobile: "01722222222", class_level: "SSC", group_name: "Science", institution: "রাজশাহী স্কুল", status: "active", batch_id: "b1" },
-    { id: "s3", student_id: "STU-2026-00003", full_name: "সাকিব রহমান", mobile: "01733333333", class_level: "HSC", group_name: "Science", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b2" },
-    { id: "s4", student_id: "STU-2026-00004", full_name: "নুসরাত জাহান", mobile: "01744444444", class_level: "HSC", group_name: "Science", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b2" },
-    { id: "s5", student_id: "STU-2026-00005", full_name: "রিফাত হাসান", mobile: "01755555555", class_level: "Admission", group_name: "Medical", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b3" },
+    { id: "s1", student_id: "STU-2026-00001", full_name: "আরিফ হোসেন", mobile: "01711111111", email: "arif@example.com", class_level: "SSC", group_name: "Science", institution: "রাজশাহী স্কুল", status: "active", batch_id: "b1", admission_id: "a3", admission_year: 2026, registration_no: "REG-2026-001", academic_year_id: "y2026" },
+    { id: "s2", student_id: "STU-2026-00002", full_name: "তানিয়া আক্তার", mobile: "01722222222", class_level: "SSC", group_name: "Science", institution: "রাজশাহী স্কুল", status: "active", batch_id: "b1", admission_year: 2026, registration_no: "REG-2026-002", academic_year_id: "y2026" },
+    { id: "s3", student_id: "STU-2026-00003", full_name: "সাকিব রহমান", mobile: "01733333333", class_level: "HSC", group_name: "Science", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b2", admission_year: 2026, registration_no: "REG-2026-003", academic_year_id: "y2026" },
+    { id: "s4", student_id: "STU-2026-00004", full_name: "নুসরাত জাহান", mobile: "01744444444", class_level: "HSC", group_name: "Science", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b2", admission_year: 2026, registration_no: "REG-2026-004", academic_year_id: "y2026" },
+    { id: "s5", student_id: "STU-2026-00005", full_name: "রিফাত হাসান", mobile: "01755555555", class_level: "Admission", group_name: "Medical", institution: "রাজশাহী কলেজ", status: "active", batch_id: "b3", admission_year: 2026, registration_no: "REG-2026-005", academic_year_id: "y2026" },
+  ],
+  academicYears: [
+    { id: "y2025", name: "2025", start_date: "2025-01-01", end_date: "2025-12-31", is_current: false },
+    { id: "y2026", name: "2026", start_date: "2026-01-01", end_date: "2026-12-31", is_current: true },
+  ],
+  enrollments: [
+    { id: "en1", student_id: "s1", batch_id: "b1", course_id: "c1", academic_year_id: "y2026", enrolled_at: "2026-01-05", status: "active" },
+    { id: "en2", student_id: "s2", batch_id: "b1", course_id: "c1", academic_year_id: "y2026", enrolled_at: "2026-01-05", status: "active" },
+    { id: "en3", student_id: "s3", batch_id: "b2", course_id: "c2", academic_year_id: "y2026", enrolled_at: "2026-01-05", status: "active" },
+    { id: "en4", student_id: "s4", batch_id: "b2", course_id: "c2", academic_year_id: "y2026", enrolled_at: "2026-01-05", status: "active" },
+    { id: "en5", student_id: "s5", batch_id: "b3", course_id: "c3", academic_year_id: "y2026", enrolled_at: "2026-02-01", status: "active" },
   ],
   teachers: [],
   admissions: [
@@ -132,7 +146,15 @@ const KEY = "ccms_demo_v1";
 export function loadDemo(): DB {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.courses && d.quizzes) return d; }
+    if (raw) {
+      const d = JSON.parse(raw) as DB;
+      if (d && d.courses && d.quizzes) {
+        // Backfill fields added by later phases so an old cached copy stays valid.
+        const fresh = seedDB();
+        (Object.keys(fresh) as (keyof DB)[]).forEach((k) => { if ((d as any)[k] === undefined) (d as any)[k] = (fresh as any)[k]; });
+        return d;
+      }
+    }
   } catch { /* ignore */ }
   const d = seedDB(); try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ }
   return d;

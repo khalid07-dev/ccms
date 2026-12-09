@@ -1,10 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, type DB } from "../lib/store";
-import { bdt } from "../lib/demo";
+import { bdt, bnNum, type Student } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
+
+const PAGE_SIZE = 10;
+type SortKey = "student_id" | "full_name" | "mobile" | "course" | "batch" | "admission_year" | "status";
+
+function courseOf(db: DB, s: Student) {
+  const batch = db.batches.find((b) => b.id === s.batch_id);
+  const en = db.enrollments?.find((e) => e.student_id === s.id && e.status === "active");
+  const courseId = batch?.course_id || en?.course_id;
+  return { batch, course: db.courses.find((c) => c.id === courseId) };
+}
+
+function exportCSV(rows: { student_id: string; full_name: string; mobile: string; course: string; batch: string; admission_year: string; registration_no: string; status: string }[], filename: string) {
+  const header = ["Student ID", "Name", "Mobile", "Course", "Batch", "Admission Year", "Registration No", "Status"];
+  const esc = (v: string) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const lines = [header.map(esc).join(","), ...rows.map((r) => [r.student_id, r.full_name, r.mobile, r.course, r.batch, r.admission_year, r.registration_no, r.status].map(esc).join(","))];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function Students() {
   const { session, loading } = useAuth();
@@ -12,43 +33,228 @@ export default function Students() {
   const { id } = useParams();
   const [db, setDb] = useState<DB>(getDB());
   const [q, setQ] = useState("");
+  const [year, setYear] = useState("all");
+  const [batchId, setBatchId] = useState("all");
+  const [courseId, setCourseId] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [sortKey, setSortKey] = useState<SortKey>("full_name");
+  const [sortDir, setSortDir] = useState<1 | -1>(1);
+  const [page, setPage] = useState(1);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  useEffect(() => { setPage(1); }, [q, year, batchId, courseId, status]);
+
+  const years = useMemo(() => {
+    const set = new Set<string>();
+    (db.academicYears || []).forEach((y) => set.add(y.name));
+    db.students.forEach((s) => { if (s.admission_year) set.add(String(s.admission_year)); });
+    return [...set].sort((a, b) => Number(b) - Number(a));
+  }, [db]);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const rows = db.students
+      .filter((s) => {
+        if (needle && ![s.full_name, s.student_id, s.registration_no || "", s.mobile].some((v) => v.toLowerCase().includes(needle))) return false;
+        if (year !== "all") {
+          const ay = (db.academicYears || []).find((y) => y.name === year);
+          const ok = s.admission_year === Number(year) || (ay && s.academic_year_id === ay.id);
+          if (!ok) return false;
+        }
+        if (batchId !== "all" && s.batch_id !== batchId && !(db.enrollments || []).some((e) => e.student_id === s.id && e.batch_id === batchId)) return false;
+        if (courseId !== "all") {
+          const { course } = courseOf(db, s);
+          if (course?.id !== courseId) return false;
+        }
+        if (status !== "all" && s.status !== status) return false;
+        return true;
+      })
+      .map((s) => ({ s, ...courseOf(db, s) }));
+    const val = (r: { s: Student; batch?: { name: string }; course?: { title_bn: string; title_en: string } }, k: SortKey): string | number => {
+      switch (k) {
+        case "student_id": return r.s.student_id;
+        case "full_name": return r.s.full_name;
+        case "mobile": return r.s.mobile;
+        case "course": return lang === "bn" ? r.course?.title_bn || "" : r.course?.title_en || "";
+        case "batch": return r.batch?.name || "";
+        case "admission_year": return r.s.admission_year ?? 0;
+        case "status": return r.s.status;
+      }
+    };
+    rows.sort((a, b) => {
+      const va = val(a, sortKey); const vb = val(b, sortKey);
+      const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), lang === "bn" ? "bn" : "en");
+      return cmp * sortDir;
+    });
+    return rows;
+  }, [db, q, year, batchId, courseId, status, sortKey, sortDir, lang]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+
+  function toggleSort(k: SortKey) {
+    if (sortKey === k) setSortDir((d) => (d === 1 ? -1 : 1));
+    else { setSortKey(k); setSortDir(1); }
+  }
+  function doExport() {
+    exportCSV(filtered.map(({ s, batch, course }) => ({
+      student_id: s.student_id, full_name: s.full_name, mobile: s.mobile,
+      course: lang === "bn" ? course?.title_bn || "" : course?.title_en || "",
+      batch: batch?.name || "", admission_year: s.admission_year ? String(s.admission_year) : "",
+      registration_no: s.registration_no || "", status: s.status,
+    })), "students.csv");
+  }
+
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
+
+  // ---- Profile detail -------------------------------------------------------
   if (id) {
     const s = db.students.find((x) => x.id === id);
     if (!s) return <p>{t("শিক্ষার্থী পাওয়া যায়নি।", "Student not found.")}</p>;
-    const paid = db.payments.filter((p) => p.student_id === s.id).reduce((a, p) => a + p.amount, 0);
-    const batch = db.batches.find((b) => b.id === s.batch_id);
-    const results = db.examResults.filter((r) => r.student_id === s.id);
+    const { batch, course } = courseOf(db, s);
+    const admission = db.admissions.find((a) => a.id === s.admission_id) || db.admissions.find((a) => a.mobile === s.mobile);
+    const myPayments = db.payments.filter((p) => p.student_id === s.id);
+    const paid = myPayments.reduce((a, p) => a + p.amount, 0);
+    const feeDue = (db.fees || []).filter((f) => f.course_id === course?.id).reduce((a, f) => a + f.amount, 0)
+      || (course ? (course.discounted_fee ?? course.fee) : 0);
     const att = db.attendance.filter((a) => a.student_id === s.id);
     const present = att.filter((a) => a.status !== "absent").length;
+    const attPct = att.length ? Math.round((present / att.length) * 100) : 0;
+    const results = db.examResults.filter((r) => r.student_id === s.id);
+    const attempts = db.attempts.filter((a) => a.student_id === s.id);
+    const yearName = (db.academicYears || []).find((y) => y.id === s.academic_year_id)?.name;
     return (
       <div className="space-y-5">
         <Link to="/students" className="text-royal text-sm">← {t("সব শিক্ষার্থী", "All students")}</Link>
-        <Card><h1 className="text-2xl font-bold text-navy">{s.full_name}</h1>
-          <p className="text-slate-500 mt-1">{s.student_id} · {s.mobile} · {s.email || ""}</p>
-          <p className="text-sm mt-2">{s.institution} · {s.class_level} · {s.group_name} · {batch?.name || ""}</p>
-          <Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge></Card>
-        <div className="grid md:grid-cols-3 gap-4">
-          <Card><h3 className="font-bold">{t("ফি", "Fees")}</h3><p className="mt-2 text-sm">{t("মোট পরিশোধ:", "Total paid:")} <b>{bdt(paid, lang)}</b></p>{db.payments.filter((p) => p.student_id === s.id).map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}</p>)}</Card>
-          <Card><h3 className="font-bold">{t("উপস্থিতি", "Attendance")}</h3><p className="mt-2 text-sm">{att.length ? `${present}/${att.length} ${t("দিন উপস্থিত", "days present")}` : t("কোনো রেকর্ড নেই।", "No records.")}</p></Card>
-          <Card><h3 className="font-bold">{t("পরীক্ষার ফল", "Exam results")}</h3>{results.length ? results.map((r) => { const e = db.exams.find((x) => x.id === r.exam_id); return <p key={r.id} className="text-sm mt-1">{e?.title} — <b>{r.marks}/{e?.total_marks}</b></p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ফল নেই।", "No results.")}</p>}</Card>
+        <Card>
+          <h1 className="text-2xl font-bold text-navy">{s.full_name}</h1>
+          <p className="text-slate-500 mt-1">{s.student_id}{s.registration_no ? ` · ${s.registration_no}` : ""} · {s.mobile} · {s.email || ""}</p>
+          <p className="text-sm mt-2">{s.institution} · {s.class_level} · {s.group_name}</p>
+          <div className="mt-3 flex gap-2 flex-wrap">
+            <Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge>
+            {s.admission_year ? <Badge tone="blue">{t("ভর্তি বছর", "Admission year")}: {bnNum(s.admission_year, lang)}</Badge> : null}
+            {yearName ? <Badge tone="blue">{t("শিক্ষাবর্ষ", "Academic year")}: {yearName}</Badge> : null}
+          </div>
+        </Card>
+        <div className="grid md:grid-cols-2 gap-4">
+          <Card>
+            <h3 className="font-bold">{t("ভর্তি তথ্য", "Admission info")}</h3>
+            {admission ? (
+              <div className="mt-2 text-sm space-y-1">
+                <p>{t("আবেদন নং:", "Application no:")} <b>{admission.application_no}</b></p>
+                <p>{t("অবস্থা:", "Status:")} <b>{admission.status}</b></p>
+                <p>{t("আবেদনের তারিখ:", "Applied on:")} {admission.created_at}</p>
+                {admission.course_mode ? <p>{t("মাধ্যম:", "Mode:")} {admission.course_mode}</p> : null}
+              </div>
+            ) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ভর্তি আবেদন পাওয়া যায়নি।", "No admission application found.")}</p>}
+            <h3 className="font-bold mt-5">{t("কোর্স ও ব্যাচ", "Course & batch")}</h3>
+            <p className="text-sm mt-2">{course ? (lang === "bn" ? course.title_bn : course.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned")} · {batch?.name || "—"}{batch?.code ? ` (${batch.code})` : ""}</p>
+            {(db.enrollments || []).filter((e) => e.student_id === s.id).map((e) => (
+              <p key={e.id} className="text-sm text-slate-500">{t("ভর্তি:", "Enrolled:")} {e.enrolled_at?.slice(0, 10)} · {e.status}</p>
+            ))}
+          </Card>
+          <Card>
+            <h3 className="font-bold">{t("ফি", "Fees")}</h3>
+            <p className="mt-2 text-sm">{t("মোট ফি:", "Total fee:")} <b>{bdt(feeDue, lang)}</b> · {t("মোট পরিশোধ:", "Total paid:")} <b>{bdt(paid, lang)}</b> · {t("বাকি:", "Due:")} <b className={feeDue - paid > 0 ? "text-red-600" : "text-emerald-700"}>{bdt(Math.max(0, feeDue - paid), lang)}</b></p>
+            {myPayments.length ? myPayments.map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}</p>) : <p className="text-sm text-slate-500 mt-2">{t("কোনো পেমেন্ট নেই।", "No payments yet.")}</p>}
+          </Card>
+          <Card>
+            <h3 className="font-bold">{t("উপস্থিতি", "Attendance")}</h3>
+            <p className="mt-2 text-sm">{att.length ? `${present}/${att.length} ${t("দিন উপস্থিত", "days present")} (${bnNum(attPct, lang)}%)` : t("কোনো রেকর্ড নেই।", "No records.")}</p>
+            {att.length ? <div className="mt-2 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald" style={{ width: `${attPct}%` }} /></div> : null}
+            {att.slice(0, 10).map((a) => <p key={a.id} className="text-sm text-slate-500 mt-1">{a.date} — {a.status === "present" ? t("উপস্থিত", "Present") : a.status === "absent" ? t("অনুপস্থিত", "Absent") : t("দেরি", "Late")}</p>)}
+          </Card>
+          <Card>
+            <h3 className="font-bold">{t("পরীক্ষার ফল", "Exam results")}</h3>
+            {results.length ? results.map((r) => { const e = db.exams.find((x) => x.id === r.exam_id); return <p key={r.id} className="text-sm mt-1">{e?.title} — <b>{r.marks}/{e?.total_marks}</b></p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ফল নেই।", "No results.")}</p>}
+            <h3 className="font-bold mt-5">{t("কুইজ প্রচেষ্টা", "Quiz attempts")}</h3>
+            {attempts.length ? attempts.map((a) => { const qz = db.quizzes.find((x) => x.id === a.quiz_id); return <p key={a.id} className="text-sm mt-1">{qz?.title || a.quiz_id} — <b>{bnNum(a.score, lang)}/{bnNum(a.total, lang)}</b> · {a.date}</p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো কুইজ প্রচেষ্টা নেই।", "No quiz attempts.")}</p>}
+          </Card>
         </div>
       </div>
     );
   }
-  const list = db.students.filter((s) => !q || s.full_name.includes(q) || s.mobile.includes(q) || s.student_id.includes(q));
+
+  // ---- List -----------------------------------------------------------------
+  const cols: { key: SortKey; label: string }[] = [
+    { key: "student_id", label: t("শিক্ষার্থী আইডি", "Student ID") },
+    { key: "full_name", label: t("নাম", "Name") },
+    { key: "mobile", label: t("মোবাইল", "Mobile") },
+    { key: "course", label: t("কোর্স", "Course") },
+    { key: "batch", label: t("ব্যাচ", "Batch") },
+    { key: "admission_year", label: t("ভর্তি বছর", "Admission Year") },
+    { key: "status", label: t("অবস্থা", "Status") },
+  ];
+  const selCls = inputCls + " w-full sm:w-auto";
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-navy">{t("শিক্ষার্থী", "Students")}</h1>
-      <input className={inputCls + " max-w-sm"} placeholder={t("নাম / মোবাইল / আইডি দিয়ে খুঁজুন", "Search by name, mobile or ID")} value={q} onChange={(e) => setQ(e.target.value)} />
-      <Card>{list.length ? list.map((s) => (
-        <Link key={s.id} to={`/students/${s.id}`} className="flex flex-wrap justify-between gap-2 py-3 border-b last:border-0 hover:bg-slate-50">
-          <span><b>{s.full_name}</b> <span className="text-slate-400">· {s.student_id}</span><br /><span className="text-sm text-slate-500">{s.mobile} · {s.class_level} · {s.institution}</span></span>
-          <Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge>
-        </Link>
-      )) : <Empty text={t("কোনো শিক্ষার্থী পাওয়া যায়নি।", "No students found.")} />}</Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-navy">{t("শিক্ষার্থী", "Students")}</h1>
+        <button onClick={doExport} className="bg-emerald text-white px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90">↓ {t("CSV এক্সপোর্ট", "Export CSV")}</button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input className={inputCls + " flex-1 min-w-[220px]"} placeholder={t("নাম / আইডি / রেজি. নং / মোবাইল দিয়ে খুঁজুন", "Search by name, ID, reg. no. or mobile")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className={selCls} value={year} onChange={(e) => setYear(e.target.value)} aria-label={t("বছর", "Year")}>
+          <option value="all">{t("সব বছর", "All years")}</option>
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <select className={selCls} value={batchId} onChange={(e) => setBatchId(e.target.value)} aria-label={t("ব্যাচ", "Batch")}>
+          <option value="all">{t("সব ব্যাচ", "All batches")}</option>
+          {db.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <select className={selCls} value={courseId} onChange={(e) => setCourseId(e.target.value)} aria-label={t("কোর্স", "Course")}>
+          <option value="all">{t("সব কোর্স", "All courses")}</option>
+          {db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}
+        </select>
+        <select className={selCls} value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t("অবস্থা", "Status")}>
+          <option value="all">{t("সব অবস্থা", "All statuses")}</option>
+          <option value="active">{t("সক্রিয়", "Active")}</option>
+          <option value="inactive">{t("নিষ্ক্রিয়", "Inactive")}</option>
+          <option value="archived">{t("আর্কাইভ", "Archived")}</option>
+        </select>
+      </div>
+      <p className="text-sm text-slate-500">{bnNum(filtered.length, lang)} {t("জন শিক্ষার্থী পাওয়া গেছে", "students found")}</p>
+      <Card className="!p-0 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-left">
+                {cols.map((c) => (
+                  <th key={c.key} className="px-4 py-3 font-semibold text-navy whitespace-nowrap">
+                    <button onClick={() => toggleSort(c.key)} className="hover:text-royal">{c.label} {sortKey === c.key ? (sortDir === 1 ? "↑" : "↓") : ""}</button>
+                  </th>
+                ))}
+                <th className="px-4 py-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map(({ s, batch, course }) => (
+                <tr key={s.id} className="border-t hover:bg-slate-50">
+                  <td className="px-4 py-3 whitespace-nowrap font-medium">{s.student_id}</td>
+                  <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="font-semibold text-navy hover:text-royal">{s.full_name}</Link>{s.registration_no ? <span className="block text-xs text-slate-400">{s.registration_no}</span> : null}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{s.mobile}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{course ? (lang === "bn" ? course.title_bn : course.title_en) : "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{batch?.name || "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{s.admission_year ? bnNum(s.admission_year, lang) : "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap"><Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge></td>
+                  <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="text-royal">{t("বিস্তারিত", "Details")} →</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filtered.length === 0 && <Empty text={t("কোনো শিক্ষার্থী পাওয়া যায়নি।", "No students found.")} />}
+        </div>
+      </Card>
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-2 justify-center">
+          <button disabled={curPage === 1} onClick={() => setPage(curPage - 1)} className="px-3 py-1.5 border rounded-lg text-sm disabled:opacity-40">← {t("আগে", "Prev")}</button>
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+            <button key={n} onClick={() => setPage(n)} className={`px-3 py-1.5 rounded-lg text-sm border ${n === curPage ? "bg-navy text-white" : ""}`}>{bnNum(n, lang)}</button>
+          ))}
+          <button disabled={curPage === totalPages} onClick={() => setPage(curPage + 1)} className="px-3 py-1.5 border rounded-lg text-sm disabled:opacity-40">{t("পরে", "Next")} →</button>
+        </div>
+      )}
     </div>
   );
 }
