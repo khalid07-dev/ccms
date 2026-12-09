@@ -6,12 +6,16 @@ export const bnNum = (n: number | string, l: Lang = "bn") =>
 export const bdt = (n: number, l: Lang = "bn") => "৳" + bnNum(n, l);
 export const todayISO = () => new Date().toISOString().slice(0, 10);
 
-export interface Course { id: string; slug: string; title_bn: string; title_en: string; category: string; fee: number; discounted_fee?: number; total_classes: number; total_exams: number; mode: string; is_published: boolean; sample?: boolean; }
+export interface Course { id: string; slug: string; title_bn: string; title_en: string; category: string; description?: string; thumbnail_url?: string; duration?: string; fee: number; discounted_fee?: number; total_classes: number; total_exams: number; mode: string; is_published: boolean; sample?: boolean; code?: string; banner_image_url?: string; admission_fee?: number; start_date?: string; end_date?: string; teacher_id?: string; status?: "active" | "inactive"; features?: string[]; syllabus?: string; custom_fields?: CourseCustomField[]; }
 export interface Batch { id: string; course_id: string; code: string; name: string; teacher_id?: string; start_date?: string; status: string; capacity: number; }
 export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; status: string; batch_id?: string; admission_id?: string; admission_year?: number; registration_no?: string; academic_year_id?: string; }
 export interface AcademicYear { id: string; name: string; start_date?: string; end_date?: string; is_current: boolean; }
 export interface StudentEnrollment { id: string; student_id: string; batch_id: string; course_id: string; academic_year_id?: string; enrolled_at?: string; status: string; }
-export interface Teacher { id: string; full_name: string; subject: string; bio?: string; phone?: string; }
+export interface Teacher { id: string; full_name: string; subject: string; bio?: string; phone?: string; email?: string; address?: string; qualification?: string; specialization?: string; joining_date?: string; employment_status?: "active" | "on_leave" | "resigned"; assigned_course_ids?: string[]; assigned_batch_ids?: string[]; photo_url?: string; }
+export interface TeacherClassRecord { id: string; teacher_id: string; batch_id?: string; course_id?: string; subject: string; class_date: string; duration_min: number; rate_per_class: number; amount: number; note?: string; }
+export interface TeacherPayment { id: string; teacher_id: string; amount: number; paid_at: string; method: "cash" | "bKash" | "Nagad" | "bank"; note?: string; receipt_no?: string; }
+export interface CourseCustomField { id: string; course_id: string; field_name: string; field_type: "text" | "number" | "date" | "boolean" | "textarea"; field_value: string; sort_order?: number; }
+export interface ClassRoutine { id: string; course_id?: string; batch_id: string; teacher_id?: string; subject: string; day_of_week: string; start_time: string; end_time?: string; room?: string; class_type: "online" | "offline"; status: "draft" | "published" | "cancelled"; }
 export interface Admission { id: string; application_no: string; student_name: string; father_name?: string; mother_name?: string; mobile: string; email?: string; class_level?: string; course_id?: string; course_mode?: string; status: "pending" | "approved" | "rejected"; created_at: string; }
 export interface RoutineItem { day: string; time: string; subject: string; batch: string; teacher: string; }
 export interface AttendanceRec { id: string; batch_id: string; date: string; student_id: string; status: "present" | "absent" | "late"; }
@@ -31,6 +35,8 @@ export interface DB {
   exams: Exam[]; examResults: ExamResult[]; fees: FeeStructure[]; payments: Payment[];
   materials: Material[]; notices: Notice[]; quizzes: Quiz[]; attempts: QuizAttempt[];
   academicYears: AcademicYear[]; enrollments: StudentEnrollment[];
+  teacherClassRecords: TeacherClassRecord[]; teacherPayments: TeacherPayment[];
+  classRoutines: ClassRoutine[]; courseCustomFields: CourseCustomField[];
   settings: { hero_bn: string; hero_en: string; phone: string; email: string; address: string };
 }
 
@@ -76,6 +82,18 @@ export const seedDB = (): DB => ({
     { day: "রবিবার", time: "দুপুর ২:০০", subject: "জীববিজ্ঞান", batch: "MED-26-A", teacher: "—" },
     { day: "মঙ্গলবার", time: "সকাল ৯:০০", subject: "পদার্থবিজ্ঞান", batch: "HSC-26-A", teacher: "—" },
     { day: "বৃহস্পতিবার", time: "সকাল ১১:০০", subject: "রসায়ন", batch: "HSC-26-A", teacher: "—" },
+  ],
+  teacherClassRecords: [],
+  teacherPayments: [],
+  courseCustomFields: [],
+  // Seeded from the 6 demo RoutineItems above (same subjects/batches/times).
+  classRoutines: [
+    { id: "cr1", batch_id: "b1", subject: "পদার্থবিজ্ঞান", day_of_week: "Saturday", start_time: "09:00", end_time: "10:00", class_type: "offline", status: "published" },
+    { id: "cr2", batch_id: "b1", subject: "রসায়ন", day_of_week: "Saturday", start_time: "11:00", end_time: "12:00", class_type: "offline", status: "published" },
+    { id: "cr3", batch_id: "b2", subject: "গণিত", day_of_week: "Sunday", start_time: "09:00", end_time: "10:00", class_type: "offline", status: "published" },
+    { id: "cr4", batch_id: "b3", subject: "জীববিজ্ঞান", day_of_week: "Sunday", start_time: "14:00", end_time: "15:00", class_type: "offline", status: "published" },
+    { id: "cr5", batch_id: "b2", subject: "পদার্থবিজ্ঞান", day_of_week: "Tuesday", start_time: "09:00", end_time: "10:00", class_type: "offline", status: "published" },
+    { id: "cr6", batch_id: "b2", subject: "রসায়ন", day_of_week: "Thursday", start_time: "11:00", end_time: "12:00", class_type: "offline", status: "published" },
   ],
   attendance: [
     { id: "at1", batch_id: "b1", date: "2026-12-08", student_id: "s1", status: "present" },

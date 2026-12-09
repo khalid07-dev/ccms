@@ -1,7 +1,7 @@
 // Data layer: Supabase when configured, demo (localStorage) otherwise.
 // Writes try Supabase first, then fall back to demo so the app always works.
 import { supabase, isConfigured } from "./supabase";
-import { loadDemo, saveDemo, resetDemo, type DB } from "./demo";
+import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine } from "./demo";
 export { resetDemo };
 
 export type { DB };
@@ -23,8 +23,8 @@ export async function loadFromSupabase(): Promise<DB | null> {
     ]);
     if (courses.error && teachers.error && students.error) return null;
     const d = getDB();
-    if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, mode: c.mode, is_published: c.is_published }));
-    if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: "" }));
+    if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
+    if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
     if (students.data?.length) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "" }));
     if (admissions.data?.length) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10) }));
     if (batches.data?.length) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", status: b.status, capacity: b.capacity }));
@@ -45,6 +45,32 @@ export async function loadFromSupabase(): Promise<DB | null> {
       const m: any = {}; s.data.forEach((r: any) => (m[r.key] = r.value));
       if (m.hero) { d.settings.hero_bn = m.hero.bn || d.settings.hero_bn; d.settings.hero_en = m.hero.en || d.settings.hero_en; }
       if (m.contact) { d.settings.phone = m.contact.phone || d.settings.phone; d.settings.email = m.contact.email || d.settings.email; d.settings.address = m.contact.address || d.settings.address; }
+    }
+    // Phase B (006-008) — best-effort; skip silently if the tables/view
+    // do not exist yet (migrations not run in the live DB). Only replace a
+    // local array when the query succeeds AND returns rows, so demo seed
+    // data is never wiped by an empty/missing table.
+    const [tcr, tpay, ccf] = await Promise.all([
+      supabase.from("teacher_class_records").select("*").order("class_date", { ascending: false }).limit(500),
+      supabase.from("teacher_payments").select("*").order("paid_at", { ascending: false }).limit(500),
+      supabase.from("course_custom_fields").select("*").order("sort_order", { ascending: true }).limit(500),
+    ]);
+    if (!tcr.error && tcr.data?.length) d.teacherClassRecords = tcr.data.map((r: any) => ({ id: r.id, teacher_id: r.teacher_id, batch_id: r.batch_id || undefined, course_id: r.course_id || undefined, subject: r.subject || "", class_date: (r.class_date || "").slice(0, 10), duration_min: r.duration_min, rate_per_class: Number(r.rate_per_class), amount: Number(r.amount), note: r.note || undefined }));
+    if (!tpay.error && tpay.data?.length) d.teacherPayments = tpay.data.map((p: any) => ({ id: p.id, teacher_id: p.teacher_id, amount: Number(p.amount), paid_at: (p.paid_at || "").slice(0, 10), method: p.method, note: p.note || undefined, receipt_no: p.receipt_no || undefined }));
+    if (!ccf.error && ccf.data?.length) {
+      d.courseCustomFields = ccf.data.map((f: any) => ({ id: f.id, course_id: f.course_id, field_name: f.field_name, field_type: f.field_type, field_value: f.field_value ?? "", sort_order: f.sort_order ?? 0 }));
+      // Attach custom fields to their courses for convenience.
+      d.courses.forEach((c) => { c.custom_fields = d.courseCustomFields.filter((f) => f.course_id === c.id); });
+    }
+    // Class routines: try the class_routines view (008) first, fall back
+    // to the underlying routines table (003) with the same mapping.
+    const mapRoutine = (r: any) => ({ id: r.id, course_id: r.course_id || undefined, batch_id: r.batch_id || "", teacher_id: r.teacher_id || undefined, subject: r.subject || "", day_of_week: r.day_of_week || "", start_time: (r.start_time || "").slice(0, 5), end_time: r.end_time ? (r.end_time || "").slice(0, 5) : undefined, room: r.room || undefined, class_type: r.class_type || "offline", status: r.status || "published" });
+    const cr = await supabase.from("class_routines").select("*").limit(500);
+    if (!cr.error && cr.data?.length) {
+      d.classRoutines = cr.data.map(mapRoutine);
+    } else {
+      const rt = await supabase.from("routines").select("*").limit(500);
+      if (!rt.error && rt.data?.length) d.classRoutines = rt.data.map(mapRoutine);
     }
     setDB(d); return d;
   } catch { return null; }
@@ -97,6 +123,202 @@ export async function saveAttemptToSupabase(attempt: any, answers: number[]): Pr
     await supabase.from("quiz_answers").insert(rows);
     return true;
   } catch { return false; }
+}
+
+// ---- Phase B: Supabase-first write helpers ---------------------------------
+// Each returns the Supabase id (string) or boolean true on success, and
+// null/false on any failure (never throws) so callers can use demo fallback.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (id: string) => UUID_RE.test(id);
+
+export async function saveTeacherToSupabase(teacher: Teacher): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { full_name: teacher.full_name, subject: teacher.subject, bio: teacher.bio || null, phone: teacher.phone || null, email: teacher.email || null, address: teacher.address || null, qualification: teacher.qualification || null, specialization: teacher.specialization || null, joining_date: teacher.joining_date || null, employment_status: teacher.employment_status || "active", assigned_course_ids: teacher.assigned_course_ids || [], assigned_batch_ids: teacher.assigned_batch_ids || [], photo_url: teacher.photo_url || null };
+    let res;
+    if (teacher.id && isUuid(teacher.id)) {
+      res = await supabase.from("teachers").update(payload).eq("id", teacher.id).select("id").single();
+    } else {
+      res = await supabase.from("teachers").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteTeacherFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("teachers").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export async function saveTeacherClassRecordToSupabase(rec: TeacherClassRecord): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { teacher_id: rec.teacher_id, batch_id: rec.batch_id || null, course_id: rec.course_id || null, subject: rec.subject, class_date: rec.class_date, duration_min: rec.duration_min, rate_per_class: rec.rate_per_class, amount: rec.amount, note: rec.note || null };
+    let res;
+    if (rec.id && isUuid(rec.id)) {
+      res = await supabase.from("teacher_class_records").update(payload).eq("id", rec.id).select("id").single();
+    } else {
+      res = await supabase.from("teacher_class_records").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteTeacherClassRecordFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("teacher_class_records").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export async function saveTeacherPaymentToSupabase(pay: TeacherPayment): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { teacher_id: pay.teacher_id, amount: pay.amount, paid_at: pay.paid_at, method: pay.method, note: pay.note || null };
+    if (pay.receipt_no) payload.receipt_no = pay.receipt_no;
+    let res;
+    if (pay.id && isUuid(pay.id)) {
+      res = await supabase.from("teacher_payments").update(payload).eq("id", pay.id).select("id").single();
+    } else {
+      res = await supabase.from("teacher_payments").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteTeacherPaymentFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("teacher_payments").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export async function saveCourseToSupabase(course: Course): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { slug: course.slug, title_bn: course.title_bn, title_en: course.title_en, category: course.category, description: course.description || null, thumbnail_url: course.thumbnail_url || null, duration: course.duration || null, fee: course.fee, discounted_fee: course.discounted_fee ?? null, total_classes: course.total_classes, total_exams: course.total_exams, mode: course.mode, is_published: course.is_published, code: course.code || null, banner_image_url: course.banner_image_url || null, admission_fee: course.admission_fee ?? 0, start_date: course.start_date || null, end_date: course.end_date || null, teacher_id: course.teacher_id || null, status: course.status || "active", features: course.features || [], syllabus: course.syllabus || null };
+    let res;
+    if (course.id && isUuid(course.id)) {
+      res = await supabase.from("courses").update(payload).eq("id", course.id).select("id").single();
+    } else {
+      res = await supabase.from("courses").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteCourseFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("courses").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export async function saveCourseCustomFieldToSupabase(f: CourseCustomField): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const payload: any = { course_id: f.course_id, field_name: f.field_name, field_type: f.field_type, field_value: f.field_value ?? "", sort_order: f.sort_order ?? 0 };
+    let res;
+    if (f.id && isUuid(f.id)) {
+      res = await supabase.from("course_custom_fields").update(payload).eq("id", f.id).select("id").single();
+    } else {
+      res = await supabase.from("course_custom_fields").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteCourseCustomFieldFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("course_custom_fields").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+export async function saveClassRoutineToSupabase(r: ClassRoutine): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    // Write to public.routines — the underlying table of the class_routines view.
+    const payload: any = { batch_id: r.batch_id || null, course_id: r.course_id || null, day_of_week: r.day_of_week, start_time: r.start_time, end_time: r.end_time || null, room: r.room || null, class_type: r.class_type || "offline", status: r.status || "published", teacher_id: r.teacher_id || null, subject: r.subject };
+    let res;
+    if (r.id && isUuid(r.id)) {
+      res = await supabase.from("routines").update(payload).eq("id", r.id).select("id").single();
+    } else {
+      res = await supabase.from("routines").insert(payload).select("id").single();
+    }
+    if (res.error || !res.data) return null;
+    return res.data.id as string;
+  } catch { return null; }
+}
+
+export async function deleteClassRoutineFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("routines").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
+// ---- Phase B: pure helpers ---------------------------------------------------
+export function teacherSalarySummary(db: DB, teacherId: string, month?: string, year?: number) {
+  // month: "YYYY-MM" (e.g. "2026-12") or "MM" (e.g. "12", combined with year);
+  // year alone filters that whole year; neither means all-time.
+  let prefix = "";
+  if (month && /^\d{4}-\d{2}$/.test(month)) prefix = month;
+  else if (month && /^\d{1,2}$/.test(month)) prefix = `${year ?? new Date().getFullYear()}-${month.padStart(2, "0")}`;
+  else if (year != null) prefix = `${year}-`;
+  const inScope = (d: string) => !prefix || d.startsWith(prefix);
+  const records = db.teacherClassRecords.filter((r) => r.teacher_id === teacherId && inScope(r.class_date));
+  const payments = db.teacherPayments.filter((p) => p.teacher_id === teacherId && inScope(p.paid_at));
+  const totalEarned = records.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const totalPaid = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+  return {
+    totalEarned,
+    totalPaid,
+    due: totalEarned - totalPaid,
+    classCount: records.length,
+    totalMinutes: records.reduce((s, r) => s + Number(r.duration_min || 0), 0),
+  };
+}
+
+const toMinutes = (t: string) => {
+  const [h, m] = (t || "00:00").split(":").map((x) => Number(x) || 0);
+  return h * 60 + m;
+};
+const endMinutes = (r: ClassRoutine) => (r.end_time ? toMinutes(r.end_time) : toMinutes(r.start_time) + 60);
+
+export function routineConflicts(routines: ClassRoutine[], candidate: ClassRoutine, excludeId?: string): string[] {
+  const msgs: string[] = [];
+  const cStart = toMinutes(candidate.start_time);
+  const cEnd = endMinutes(candidate);
+  for (const r of routines) {
+    if (r.id === excludeId || r.id === candidate.id) continue;
+    if (r.day_of_week !== candidate.day_of_week) continue;
+    if (r.status === "cancelled" || candidate.status === "cancelled") continue;
+    const oStart = toMinutes(r.start_time);
+    const oEnd = endMinutes(r);
+    const overlaps = cStart < oEnd && oStart < cEnd;
+    if (!overlaps) continue;
+    if (candidate.teacher_id && r.teacher_id && candidate.teacher_id === r.teacher_id) {
+      msgs.push(`Teacher conflict: this teacher already has "${r.subject}" on ${r.day_of_week} ${r.start_time}–${r.end_time || ""} (overlaps ${candidate.start_time}–${candidate.end_time || ""}).`);
+    }
+    if (candidate.room && r.room && candidate.room.trim().toLowerCase() === r.room.trim().toLowerCase()) {
+      msgs.push(`Room conflict: room "${candidate.room}" is already booked for "${r.subject}" on ${r.day_of_week} ${r.start_time}–${r.end_time || ""} (overlaps ${candidate.start_time}–${candidate.end_time || ""}).`);
+    }
+  }
+  return msgs;
 }
 
 export function leaderboard(db: DB, batchId = "", date = "") {
