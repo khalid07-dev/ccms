@@ -37,7 +37,7 @@ async function saveBatchToSupabase(b: BatchX): Promise<string | null> {
   try {
     const payload: any = {
       course_id: b.course_id, code: b.code, name: b.name,
-      teacher_id: b.teacher_id || null,
+      teacher_id: b.teacher_id && isUuid(b.teacher_id) ? b.teacher_id : null,
       start_date: b.start_date || null, end_date: b.end_date || null,
       capacity: b.capacity, status: b.status,
     };
@@ -197,9 +197,19 @@ export default function Courses() {
     e.preventDefault();
     if (!form.name.trim()) return;
     setSaving(true); setNote("");
+    if (form.discountedFee !== "" && Number(form.discountedFee) > Number(form.fee)) {
+      setNote(t("ছাড়কৃত ফি মূল ফি-র চেয়ে বেশি হতে পারবে না।", "Discounted fee cannot be more than the fee."));
+      setSaving(false);
+      return;
+    }
     const oldId = editingId;
     const existing = oldId ? db.courses.find((c) => c.id === oldId) : undefined;
-    const slug = existing?.slug ?? form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now();
+    // Re-use the slug only when editing a real Supabase course (UUID id).
+    // A demo/local course keeps a slug that already exists live, so a
+    // fresh unique slug is needed for its insert, or Supabase rejects it.
+    const slug = existing?.slug && oldId && isUuid(oldId)
+      ? existing.slug
+      : form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now();
     const course: CourseX = {
       id: oldId ?? uid(), slug,
       title_bn: form.name.trim(), title_en: form.titleEn.trim() || form.name.trim(),
@@ -222,8 +232,9 @@ export default function Courses() {
       sample: existing?.sample,
       custom_fields: existing?.custom_fields,
     };
-    // Supabase first; on null fall back to a local demo id.
-    const realId = await saveCourseToSupabase(course);
+    // Supabase first; on failure fall back to a local demo id, but
+    // show the REAL Supabase error so the cause is visible.
+    const { id: realId, error: sbError } = await saveCourseToSupabase(course);
     let finalId = course.id;
     if (realId) {
       finalId = realId;
@@ -236,7 +247,7 @@ export default function Courses() {
         });
       }
     } else {
-      setNote(t("Supabase-এ সংরক্ষণ হয়নি — স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।", "Could not save to Supabase — saved locally (demo) instead."));
+      setNote(t(`Supabase-এ সংরক্ষণ হয়নি${sbError ? `: ${sbError}` : ""} — স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।`, `Could not save to Supabase${sbError ? `: ${sbError}` : ""} — saved locally (demo) instead.`));
     }
     course.id = finalId;
     mutate((d) => {

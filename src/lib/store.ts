@@ -260,7 +260,7 @@ export async function saveAttemptToSupabase(attempt: any, answers: number[]): Pr
 // Each returns the Supabase id (string) or boolean true on success, and
 // null/false on any failure (never throws) so callers can use demo fallback.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (id: string) => UUID_RE.test(id);
+export const isUuid = (id: string) => UUID_RE.test(id);
 
 export async function saveTeacherToSupabase(teacher: Teacher): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
@@ -332,19 +332,25 @@ export async function deleteTeacherPaymentFromSupabase(id: string): Promise<bool
   } catch { return false; }
 }
 
-export async function saveCourseToSupabase(course: Course): Promise<string | null> {
-  if (!isConfigured || !supabase) return null;
+export async function saveCourseToSupabase(course: Course): Promise<{ id: string | null; error: string | null }> {
+  if (!isConfigured || !supabase) return { id: null, error: "Supabase সংযুক্ত নয়" };
   try {
-    const payload: any = { slug: course.slug, title_bn: course.title_bn, title_en: course.title_en, category: course.category, description: course.description || null, thumbnail_url: course.thumbnail_url || null, duration: course.duration || null, fee: course.fee, discounted_fee: course.discounted_fee ?? null, total_classes: course.total_classes, total_exams: course.total_exams, ...(course.lecture_sheets != null ? { lecture_sheets: course.lecture_sheets } : {}), mode: course.mode, is_published: course.is_published, code: course.code || null, banner_image_url: course.banner_image_url || null, admission_fee: course.admission_fee ?? 0, start_date: course.start_date || null, end_date: course.end_date || null, teacher_id: course.teacher_id || null, status: course.status || "active", features: course.features || [], syllabus: course.syllabus || null };
+    const payload: any = { slug: course.slug, title_bn: course.title_bn, title_en: course.title_en, category: course.category, description: course.description || null, thumbnail_url: course.thumbnail_url || null, duration: course.duration || null, fee: course.fee, discounted_fee: course.discounted_fee ?? null, total_classes: course.total_classes, total_exams: course.total_exams, ...(course.lecture_sheets != null ? { lecture_sheets: course.lecture_sheets } : {}), mode: course.mode, is_published: course.is_published, code: course.code || null, banner_image_url: course.banner_image_url || null, admission_fee: course.admission_fee ?? 0, start_date: course.start_date || null, end_date: course.end_date || null, teacher_id: course.teacher_id && isUuid(course.teacher_id) ? course.teacher_id : null, status: course.status || "active", features: course.features || [], syllabus: course.syllabus || null };
     let res;
     if (course.id && isUuid(course.id)) {
       res = await supabase.from("courses").update(payload).eq("id", course.id).select("id").single();
     } else {
       res = await supabase.from("courses").insert(payload).select("id").single();
     }
-    if (res.error || !res.data) return null;
-    return res.data.id as string;
-  } catch { return null; }
+    if (res.error || !res.data) {
+      console.error("[saveCourse]", res.error);
+      return { id: null, error: res.error?.message || "অজানা ত্রুটি" };
+    }
+    return { id: res.data.id as string, error: null };
+  } catch (e: any) {
+    console.error("[saveCourse]", e);
+    return { id: null, error: e?.message || "অজানা ত্রুটি" };
+  }
 }
 
 /** Upload a course thumbnail/banner image to the public 'course-materials'
