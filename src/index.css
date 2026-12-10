@@ -1,9 +1,9 @@
 @import "tailwindcss";
 @theme {
-  /* Body/UI: Noto Sans Bengali — clean, official, highly readable for study content.
-     Headings: Noto Serif Bengali — formal, eye-catching, scholarly look. */
-  --font-sans: "Noto Sans Bengali", "Hind Siliguri", system-ui, sans-serif;
-  --font-display: "Noto Serif Bengali", "Noto Sans Bengali", Georgia, serif;
+  /* SutonnyMJ-এর মতো ধ্রুপদি ছাপার বাংলা — পুরো সাইটে একটাই ঐতিহ্যবাহী
+     সেরিফ ফন্ট: বডি/বাটন/ফর্মে নিয়মিত ওজন, শিরোনামে মোটা ওজন। */
+  --font-sans: "Noto Serif Bengali", "Tiro Bangla", Georgia, serif;
+  --font-display: "Noto Serif Bengali", "Tiro Bangla", Georgia, serif;
   --color-navy: #0b1f3a;
   --color-royal: #1d4ed8;
   --color-emerald: #059669;
