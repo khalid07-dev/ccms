@@ -21,6 +21,8 @@ export type Testimonial = {
   course?: string | null;
   review_text: string;
   rating: number;
+  division?: string | null;
+  merit_position?: string | null;
   photo_url?: string | null;
   is_published: boolean;
 };
@@ -78,6 +80,8 @@ function rowToTestimonial(r: Record<string, unknown>): Testimonial {
     course: (r.course as string | null) ?? null,
     review_text: String(r.review_text ?? ""),
     rating: Math.min(5, Math.max(1, Number(r.rating ?? 5) || 5)),
+    division: (r.division as string | null) ?? null,
+    merit_position: (r.merit_position as string | null) ?? null,
     photo_url: (r.photo_url as string | null) ?? null,
     is_published: r.is_published !== false,
   };
@@ -168,6 +172,8 @@ export async function saveTestimonial(item: TestimonialInput): Promise<Testimoni
         course: saved.course ?? null,
         review_text: saved.review_text,
         rating: saved.rating,
+        division: saved.division ?? null,
+        merit_position: saved.merit_position ?? null,
         photo_url: saved.photo_url ?? null,
         is_published: saved.is_published,
       };

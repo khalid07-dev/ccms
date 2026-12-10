@@ -249,21 +249,22 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
 }) {
   const { t } = useLang();
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ student_name: "", course: "", review_text: "", rating: 5, photo_url: "", is_published: true });
+  const [form, setForm] = useState({ student_name: "", course: "", review_text: "", division: "", merit_position: "", photo_url: "", is_published: true });
 
   function startAdd() {
     setEditing(null);
     setShowForm(true);
-    setForm({ student_name: "", course: "", review_text: "", rating: 5, photo_url: "", is_published: true });
+    setForm({ student_name: "", course: "", review_text: "", division: "", merit_position: "", photo_url: "", is_published: true });
   }
   function startEdit(x: Testimonial) {
     setEditing(x);
     setShowForm(true);
-    setForm({ student_name: x.student_name, course: x.course ?? "", review_text: x.review_text, rating: x.rating, photo_url: x.photo_url ?? "", is_published: x.is_published });
+    setForm({ student_name: x.student_name, course: x.course ?? "", review_text: x.review_text, division: x.division ?? "", merit_position: x.merit_position ?? "", photo_url: x.photo_url ?? "", is_published: x.is_published });
   }
   async function save() {
     if (!form.student_name.trim() || !form.review_text.trim()) return;
-    const saved = await saveTestimonial({ ...(editing ? { id: editing.id } : {}), ...form, student_name: form.student_name.trim(), review_text: form.review_text.trim() });
+    // Rating is no longer edited — keep the old value (or 5 for new rows).
+    const saved = await saveTestimonial({ ...(editing ? { id: editing.id, rating: editing.rating } : { rating: 5 }), ...form, student_name: form.student_name.trim(), review_text: form.review_text.trim() });
     setTestimonials((prev) => {
       const next = prev.filter((x) => x.id !== saved.id);
       next.unshift(saved);
@@ -292,7 +293,7 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
             <div className="flex gap-2 items-center flex-wrap">
               <b>{x.student_name}</b>
               {x.course && <span className="text-xs text-slate-500">({x.course})</span>}
-              <span className="text-amber-500 text-sm">{"★".repeat(x.rating)}{"☆".repeat(5 - x.rating)}</span>
+              {(x.division || x.merit_position) && <span className="text-xs font-semibold bg-royal/10 text-royal px-2 py-0.5 rounded-full">{[x.division, x.merit_position].filter(Boolean).join(" • ")}</span>}
               {x.is_published ? <Badge tone="green">{t("প্রকাশিত", "Published")}</Badge> : <Badge tone="amber">{t("খসড়া", "Draft")}</Badge>}
             </div>
             <p className="text-sm text-slate-600 mt-1">{x.review_text}</p>
@@ -315,10 +316,15 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
             <input className={inputCls} value={form.course} onChange={(e) => setForm({ ...form, course: e.target.value })} />
             <label className="text-sm font-medium">{t("মতামত *", "Review *")}</label>
             <textarea className={inputCls} rows={4} value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} required />
-            <label className="text-sm font-medium">{t("রেটিং (১–৫)", "Rating (1–5)")}</label>
-            <select className={inputCls} value={form.rating} onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}>
-              {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} ★</option>)}
+            <label className="text-sm font-medium">{t("বিভাগ", "Division")}</label>
+            <select className={inputCls} value={form.division} onChange={(e) => setForm({ ...form, division: e.target.value })}>
+              <option value="">{t("বিভাগ বেছে নিন", "Select division")}</option>
+              <option value="মানবিক">{t("মানবিক", "Humanities")}</option>
+              <option value="বিজ্ঞান">{t("বিজ্ঞান", "Science")}</option>
+              <option value="বাণিজ্য">{t("বাণিজ্য", "Business Studies")}</option>
             </select>
+            <label className="text-sm font-medium">{t("ভর্তি পরীক্ষায় স্থান", "Merit position in admission exam")}</label>
+            <input className={inputCls} value={form.merit_position} onChange={(e) => setForm({ ...form, merit_position: e.target.value })} placeholder={t("যেমন: ১ম স্থান, ৩য় স্থান, ১২তম", "e.g. 1st, 3rd, 12th")} />
             <div>
               <label className="text-sm font-medium">{t("ছবি আপলোড করুন", "Upload a photo")}</label>
               <input type="file" accept="image/*" className="block mt-1 text-sm" disabled={uploading}

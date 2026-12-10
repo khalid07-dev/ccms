@@ -39,12 +39,12 @@ const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-B
 // labelled নমুনা. The owner must replace them with real successful
 // students (via CMS Testimonials) — never present samples as real people.
 const SUCCESS_SAMPLES = [
-  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", photo: "/images/students/student-1.webp", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
-  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", photo: "/images/students/student-2.webp", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
-  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", photo: "/images/students/student-3.webp", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
-  { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", photo: "/images/students/student-4.webp", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
-  { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", photo: "/images/students/student-5.webp", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
-  { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", photo: "/images/students/student-6.webp", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
+  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", photo: "/images/students/student-1.webp", division: "বিজ্ঞান", position: "৩য় স্থান", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
+  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", photo: "/images/students/student-2.webp", division: "মানবিক", position: "১ম স্থান", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
+  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", photo: "/images/students/student-3.webp", division: "বিজ্ঞান", position: "৭ম স্থান", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
+  { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", photo: "/images/students/student-4.webp", division: "বাণিজ্য", position: "২য় স্থান", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
+  { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", photo: "/images/students/student-5.webp", division: "মানবিক", position: "১২তম স্থান", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
+  { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", photo: "/images/students/student-6.webp", division: "বিজ্ঞান", position: "৫ম স্থান", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
 ];
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
 
@@ -54,6 +54,14 @@ export default function Home() {
   const [slide, setSlide] = useState(0);
   const [detailCourse, setDetailCourse] = useState<Course | null>(null);
   const t = (bn: string, en: string) => (lang === "bn" ? bn : en);
+  // Division is stored in Bengali; translate it for the English view.
+  const divisionLabel = (d?: string | null) =>
+    d === "মানবিক" ? t("মানবিক", "Humanities")
+    : d === "বিজ্ঞান" ? t("বিজ্ঞান", "Science")
+    : d === "বাণিজ্য" ? t("বাণিজ্য", "Business Studies")
+    : (d ?? "");
+  const divisionPosition = (division?: string | null, position?: string | null) =>
+    [divisionLabel(division), position].filter(Boolean).join(" • ");
   const settings = getDB().settings;
   // Dynamic courses: loaded from Supabase (Dashboard -> Courses) when
   // available, otherwise the built-in demo seed. Add a course in the
@@ -320,7 +328,7 @@ export default function Home() {
                     {x.course && <div className="text-xs text-slate-500">{x.course}</div>}
                   </div>
                 </div>
-                <div className="mt-3 text-amber-500">{"★".repeat(x.rating)}{"☆".repeat(5 - x.rating)}</div>
+                {divisionPosition(x.division, x.merit_position) && <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionPosition(x.division, x.merit_position)}</span></div>}
                 <p className="mt-2 text-slate-700 leading-relaxed">“{x.review_text}”</p>
               </div>
             )) : SUCCESS_SAMPLES.map((x) => (
@@ -333,7 +341,7 @@ export default function Home() {
                     <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])} · {t(x.year[0], x.year[1])}</div>
                   </div>
                 </div>
-                <div className="mt-3 text-amber-500">★★★★★</div>
+                <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionLabel(x.division)} • {x.position}</span></div>
                 <p className="mt-2 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
               </div>
             ))}
