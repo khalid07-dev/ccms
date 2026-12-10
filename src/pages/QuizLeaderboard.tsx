@@ -1,18 +1,51 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Trophy, Medal } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, leaderboard } from "../lib/store";
+import { getDB, loadFromSupabase, leaderboard, type DB } from "../lib/store";
+import { supabase, isConfigured } from "../lib/supabase";
 import { bnNum } from "../lib/demo";
 import { Card, Empty } from "../components/ui";
 
 export default function QuizLeaderboard() {
   const { session, loading, student } = useAuth();
   const { t, lang } = useLang();
-  const db = getDB();
+  const [db, setDb] = useState<DB>(getDB());
   const [batchId, setBatchId] = useState("");
   const [quizId, setQuizId] = useState("");
+  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // Leaderboard must rank REAL server attempts, not demo seed data.
+  // Supabase quiz_attempts are NOT loaded by loadFromSupabase, so fetch
+  // them here (same merge as QuizResults). RLS limits non-staff to their
+  // own attempts; staff see all. A roll-number student (no auth session)
+  // cannot read this table as anon, so their rows stay local-only until a
+  // server-side "my results" RPC exists — see the QA report.
+  useEffect(() => {
+    if (!isConfigured || !supabase || (!session && !student)) return;
+    let cancelled = false;
+    (async () => {
+      let q = supabase.from("quiz_attempts").select("*").order("submitted_at", { ascending: false }).limit(500);
+      if (student && !session) q = q.eq("student_id", student.id);
+      const { data, error } = await q;
+      if (cancelled || error || !data) return;
+      const base = getDB();
+      const byId = new Map(base.attempts.map((a) => [a.id, a]));
+      for (const r of data as any[]) {
+        const st = base.students.find((s) => s.id === r.student_id);
+        byId.set(String(r.id), {
+          id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "",
+          student_name: st?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী",
+          batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10),
+          score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0),
+          correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0),
+        });
+      }
+      if (!cancelled) setDb({ ...base, attempts: [...byId.values()] });
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id, student?.id]);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
   // Leaderboard is a RANKING (total score across attempts) — different from

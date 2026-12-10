@@ -12,22 +12,19 @@ import { isAdminRole } from "../components/Layout";
 // student row (queried by admission_id) in Supabase, or from the demo
 // fallback in getDB() — approveAdmissionRPC itself returns only boolean.
 
-// Best-effort: insert the enrollment + set the student's batch. Never throws.
-// Note: public.students has no batch_id column in Supabase (001/005) — the
-// batch link lives in student_enrollments, so the students update is
-// expected to fail there and is silently ignored; the demo copy keeps
-// batch_id locally. See the report spec for the store.ts/demo.ts patch.
-async function assignBatchSupabase(studentId: string, admissionId: string, batchId: string, courseId: string, academicYearId?: string): Promise<void> {
-  if (!isConfigured || !supabase) return;
-  try {
-    await supabase.from("student_enrollments").insert({
-      student_id: studentId, batch_id: batchId, course_id: courseId,
-      academic_year_id: academicYearId || null, status: "active",
-    });
-  } catch { /* duplicate / RLS — demo fallback below still runs */ }
-  try {
-    await supabase.from("students").update({ batch_id: batchId }).eq("id", studentId);
-  } catch { /* no batch_id column in Supabase students table — ignore */ }
+// Enroll the new student in the chosen batch (Supabase). Returns the real
+// error message when the server insert fails, or null on success / when
+// Supabase is not configured. Never throws, and never pretends success.
+// NOTE: public.students has no batch_id column in Supabase (001/005) — the
+// batch link lives in student_enrollments only, so there is no students
+// update here (the old one always failed server-side and was swallowed).
+async function assignBatchSupabase(studentId: string, admissionId: string, batchId: string, courseId: string, academicYearId?: string): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  const { error } = await supabase.from("student_enrollments").insert({
+    student_id: studentId, batch_id: batchId, course_id: courseId,
+    academic_year_id: academicYearId || null, status: "active",
+  });
+  return error ? error.message : null;
 }
 
 export default function Admissions() {
@@ -122,10 +119,11 @@ export default function Admissions() {
     }
     // Reload so the approved status + new student arrive from Supabase.
     await loadFromSupabase();
+    let batchErr: string | null = null;
     if (newStudent && batchId) {
       const year = db.academicYears.find((y) => y.is_current)?.id
         || getDB().academicYears.find((y) => y.is_current)?.id;
-      await assignBatchSupabase(newStudent.id, a.id, batchId, a.course_id || "", year);
+      batchErr = await assignBatchSupabase(newStudent.id, a.id, batchId, a.course_id || "", year);
       // Demo/local mirror of the same assignment (best-effort, never throws).
       mutate((d) => {
         const s = d.students.find((x) => x.id === newStudent!.id || x.admission_id === a.id);
@@ -149,12 +147,23 @@ export default function Admissions() {
     }
     refresh();
     const batch = batchId ? db.batches.find((b) => b.id === batchId) || getDB().batches.find((b) => b.id === batchId) : undefined;
-    setConfirm(
-      t(
-        `অনুমোদিত হয়েছে ✓ ${a.student_name} — নতুন শিক্ষার্থী আইডি: ${newStudent?.student_id ?? "—"}${batch ? ` · ব্যাচ: ${batch.name} (${batch.code})` : ""}`,
-        `Approved ✓ ${a.student_name} — new student ID: ${newStudent?.student_id ?? "—"}${batch ? ` · Batch: ${batch.name} (${batch.code})` : ""}`,
-      ),
-    );
+    if (batchErr) {
+      // Approval itself succeeded, but the batch assignment did NOT reach
+      // the server — say so plainly instead of announcing the batch.
+      setNote(t("ভর্তি অনুমোদিত হয়েছে, কিন্তু ব্যাচে ভর্তি সার্ভারে সংরক্ষণ হয়নি", "Approved, but the batch enrollment was not saved to the server") + ": " + batchErr);
+    }
+    if (!newStudent) {
+      // The approval RPC said yes, but no student row could be found —
+      // do not print a confirm with a blank student ID.
+      setNote(t("ভর্তি অনুমোদিত হয়েছে, কিন্তু নতুন শিক্ষার্থীর তথ্য পাওয়া যায়নি — পাতাটি রিফ্রেশ করে শিক্ষার্থী তালিকায় দেখুন।", "Approved, but the new student record could not be found — refresh the page and check the student list."));
+    } else {
+      setConfirm(
+        t(
+          `অনুমোদিত হয়েছে ✓ ${a.student_name} — নতুন শিক্ষার্থী আইডি: ${newStudent.student_id}${batch && !batchErr ? ` · ব্যাচ: ${batch.name} (${batch.code})` : ""}`,
+          `Approved ✓ ${a.student_name} — new student ID: ${newStudent.student_id}${batch && !batchErr ? ` · Batch: ${batch.name} (${batch.code})` : ""}`,
+        ),
+      );
+    }
     setBusyId(null);
   }
 

@@ -19,7 +19,11 @@ export default function Admission() {
     e.preventDefault(); setErr("");
     if (!/^01[3-9][0-9]{8}$/.test(f.mobile)) return setErr(t("সঠিক মোবাইল নম্বর দিন (01XXXXXXXXX)।", "Enter a valid mobile number (01XXXXXXXXX)."));
     setBusy(true);
-    try { const no = await submitAdmissionRPC({ ...f, course_id: f.course_id || null }); setDone(no); }
+    try {
+      const no = await submitAdmissionRPC({ ...f, course_id: f.course_id || null });
+      if (!no) { setErr(t("আবেদন জমা দেওয়া যায়নি — সার্ভারে পৌঁছায়নি। আবার চেষ্টা করুন।", "Submission failed — it did not reach the server. Please try again.")); }
+      else setDone(no);
+    }
     catch (e: any) { setErr(e?.message || t("জমা দেওয়া যায়নি।", "Submission failed.")); }
     setBusy(false);
   }

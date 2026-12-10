@@ -135,10 +135,20 @@ export default function Settings() {
         { key: "notifications", value: { in_app_enabled: form.notif_in_app, payment_reminder_days: Number(form.payment_reminder_days) || 0, exam_reminder: form.exam_reminder } },
         { key: "homepage", value: { hero_bn: form.hero_bn, hero_en: form.hero_en, show_courses: form.show_courses, show_teachers: form.show_teachers, show_notices: form.show_notices, show_quiz: form.show_quiz, footer_text: form.footer_text } },
       ];
-      for (const r of rows) await supabase.from("system_settings").upsert(r);
+      let firstError: string | null = null;
+      for (const r of rows) {
+        const { error } = await supabase.from("system_settings").upsert(r);
+        if (error && !firstError) firstError = error.message;
+      }
       // Hero/contact also in website_settings, as before.
-      await supabase.from("website_settings").upsert({ key: "hero", value: { bn: form.hero_bn, en: form.hero_en } });
-      await supabase.from("website_settings").upsert({ key: "contact", value: { phone: form.phone, email: form.email, address: form.address } });
+      const { error: heroErr } = await supabase.from("website_settings").upsert({ key: "hero", value: { bn: form.hero_bn, en: form.hero_en } });
+      if (heroErr && !firstError) firstError = heroErr.message;
+      const { error: contactErr } = await supabase.from("website_settings").upsert({ key: "contact", value: { phone: form.phone, email: form.email, address: form.address } });
+      if (contactErr && !firstError) firstError = contactErr.message;
+      if (firstError) {
+        setSaving(false);
+        return setMsg(t("Supabase-এ সংরক্ষণ হয়নি", "Could not save to Supabase") + ": " + firstError);
+      }
     }
     setSaving(false);
     setMsg(t("সংরক্ষণ হয়েছে।", "Saved."));

@@ -134,10 +134,14 @@ export async function loadFromSupabase(): Promise<DB | null> {
   } catch { return null; }
 }
 
-export async function submitAdmissionRPC(payload: any): Promise<string> {
+export async function submitAdmissionRPC(payload: any): Promise<string | null> {
   if (isConfigured && supabase) {
     const { data, error } = await supabase.rpc("submit_admission", { p: payload });
     if (!error && data) return data as string;
+    // Server rejected it: NEVER fabricate a local application number —
+    // the applicant must be told it failed, or staff would never see it.
+    console.error("[submitAdmission]", error);
+    return null;
   }
   const d = getDB();
   const no = "APP-2026-" + String(d.admissions.length + 1).padStart(5, "0");
@@ -161,8 +165,8 @@ export async function approveAdmissionRPC(admissionId: string): Promise<boolean>
   return ok;
 }
 
-export async function saveQuizToSupabase(quiz: any): Promise<boolean> {
-  if (!isConfigured || !supabase) return false;
+export async function saveQuizToSupabase(quiz: any): Promise<{ ok: boolean; error?: string }> {
+  if (!isConfigured || !supabase) return { ok: false, error: "Supabase সংযুক্ত নয়" };
   try {
     // Full payload (010 columns). If the 010 migration has not been run yet
     // the insert fails on the unknown columns — retry with the base payload.
@@ -171,11 +175,16 @@ export async function saveQuizToSupabase(quiz: any): Promise<boolean> {
     let res = await supabase.from("quizzes").insert(full).select("id").single();
     if (res.error) res = await supabase.from("quizzes").insert(base).select("id").single();
     const { data, error } = res;
-    if (error || !data) return false;
+    if (error || !data) return { ok: false, error: error?.message || "কুইজ সংরক্ষণ করা যায়নি" };
     const rows = quiz.questions.map((q: any, i: number) => ({ quiz_id: data.id, question_text: q.q, options: q.options, correct_index: q.answer, marks: q.marks, order_no: i + 1 }));
     const r2 = await supabase.from("quiz_questions").insert(rows);
-    return !r2.error;
-  } catch { return false; }
+    if (r2.error) {
+      // Do not leave an orphan quiz row with no questions behind.
+      await supabase.from("quizzes").delete().eq("id", data.id);
+      return { ok: false, error: r2.error.message || "প্রশ্ন সংরক্ষণ করা যায়নি" };
+    }
+    return { ok: true };
+  } catch (e: any) { return { ok: false, error: e?.message || "কুইজ সংরক্ষণ করা যায়নি" }; }
 }
 
 // ---- Phase C part 2: question bank + secure scoring -------------------------
@@ -204,18 +213,46 @@ export async function deleteQuestionBankItemFromSupabase(id: string): Promise<bo
 
 export interface SecureQuizResult { score: number; total: number; correct: number; total_q: number; passed: boolean; }
 
+/** Result of a secure submit call: the scored result, or null + the server's
+ *  error message when the server refused the attempt (e.g. attempt limit,
+ *  time window, not enrolled). Callers must NOT fall back to client-side
+ *  scoring on an error — the server is the authority. */
+export interface SecureQuizSubmit { result: SecureQuizResult | null; error?: string; }
+
+const QUIZ_RPC_ERRORS: Record<string, string> = {
+  attempt_limit_reached: "আপনি এই কুইজটি ইতিমধ্যে দিয়েছেন।",
+  quiz_ended: "কুইজের সময় শেষ হয়ে গেছে।",
+  quiz_not_started: "কুইজটি এখনো শুরু হয়নি।",
+  not_enrolled: "এই কুইজটি আপনার ব্যাচের জন্য নয়।",
+  quiz_not_active: "কুইজটি এখন সক্রিয় নয়।",
+  quiz_not_published: "কুইজটি এখনো প্রকাশিত হয়নি।",
+  not_authenticated: "লগইন করে আবার চেষ্টা করুন।",
+};
+
+/** Map a raw RPC error message to a clear Bengali message (falls back to a
+ *  generic retry message for unknown errors). */
+export function quizSubmitErrorMessage(raw?: string): string {
+  if (raw) {
+    for (const [key, msg] of Object.entries(QUIZ_RPC_ERRORS)) {
+      if (raw.includes(key)) return msg;
+    }
+    if (raw.trim()) return "সার্ভারে ফলাফল জমা হয়নি (" + raw.trim() + ") — আবার চেষ্টা করুন।";
+  }
+  return "সার্ভারে ফলাফল জমা হয়নি — আবার চেষ্টা করুন।";
+}
+
 /** Server-side scoring via the 010 RPC. Sends selected indexes only — the
- *  client never scores from (or reveals) the answer key. Returns null when
- *  Supabase/RPC is unavailable or the server rejects the attempt, so the
- *  caller can fall back to the legacy client-scored path. */
-export async function submitQuizAttemptSecure(quizId: string, answers: number[]): Promise<SecureQuizResult | null> {
-  if (!isConfigured || !supabase) return null;
+ *  client never scores from (or reveals) the answer key. Returns the scored
+ *  result, or null + error when the server rejects the attempt, so the
+ *  caller can show the real reason instead of falling back to local scoring. */
+export async function submitQuizAttemptSecure(quizId: string, answers: number[]): Promise<SecureQuizSubmit> {
+  if (!isConfigured || !supabase) return { result: null, error: "Supabase সংযুক্ত নয়" };
   try {
     const { data, error } = await supabase.rpc("submit_quiz_attempt", { p_quiz_id: quizId, p_answers: answers });
-    if (error || !data) return null;
+    if (error || !data) return { result: null, error: error?.message || "সার্ভার থেকে সাড়া পাওয়া যায়নি" };
     const r: any = data;
-    return { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed };
-  } catch { return null; }
+    return { result: { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed } };
+  } catch (e: any) { return { result: null, error: e?.message || "সার্ভারে ফলাফল জমা হয়নি" }; }
 }
 
 /** App-side eligibility mirror of the server rules in 010. Staff always ok.
@@ -673,28 +710,45 @@ export async function setStudentPassword(studentId: string, password: string): P
 
 /** Server-side scoring for roll-number logins (migration 021). The 010 RPC
  *  needs auth.uid(), which a student session does not have — this RPC scores
- *  the same way but identifies the student by id. Returns null when
- *  unavailable so the caller can fall back to the legacy client path. */
-export async function submitQuizAttemptSecureForStudent(quizId: string, studentId: string, answers: number[]): Promise<SecureQuizResult | null> {
-  if (!isConfigured || !supabase) return null;
+ *  the same way but identifies the student by id. Returns the scored result,
+ *  or null + the server's error message when the server refuses the attempt
+ *  (the caller must show that reason, never fall back to local scoring in
+ *  Supabase mode). */
+export async function submitQuizAttemptSecureForStudent(quizId: string, studentId: string, answers: number[]): Promise<SecureQuizSubmit> {
+  if (!isConfigured || !supabase) return { result: null, error: "Supabase সংযুক্ত নয়" };
   try {
     const { data, error } = await supabase.rpc("submit_quiz_attempt_student", { p_quiz_id: quizId, p_student_id: studentId, p_answers: answers });
-    if (error || !data) return null;
+    if (error || !data) return { result: null, error: error?.message || "সার্ভার থেকে সাড়া পাওয়া যায়নি" };
     const r: any = data;
-    return { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed };
-  } catch { return null; }
+    return { result: { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed } };
+  } catch (e: any) { return { result: null, error: e?.message || "সার্ভারে ফলাফল জমা হয়নি" }; }
 }
 
 /** Resolve "me as a student" from whichever login is active. A roll-number
  *  student session wins (exact student id); otherwise fall back to the
  *  Supabase-auth matching used before (login email, then full name, then the
- *  admission application by email/mobile). */
+ *  admission application by email/mobile).
+ *
+ *  IMPORTANT (roll-number sessions): the session was verified server-side at
+ *  login (021 student_login checks status='active' and resolves the batch),
+ *  but the app reads Supabase as anon, so the students / enrollments tables
+ *  are not readable and the student's row is missing from the local DB.
+ *  When no DB row matches a valid student session, synthesize the identity
+ *  from the verified session so eligibility, quiz submit and own-data views
+ *  work. Server RPCs still enforce enrolment, time window and attempt
+ *  limits at submit time — this changes no server-side check. */
 export function findStudentByIdentity(db: DB, session: Session | null, studentSession?: StudentSession | null): Student | undefined {
   if (studentSession) {
     const byId = db.students.find((s) => s.id === studentSession.id);
     if (byId) return byId;
     const byRoll = db.students.find((s) => (s.registration_no || "").toUpperCase() === studentSession.registration_no.toUpperCase() || s.student_id === studentSession.student_id);
     if (byRoll) return byRoll;
+    return {
+      id: studentSession.id, student_id: studentSession.student_id,
+      full_name: studentSession.full_name, mobile: "", email: "",
+      status: "active", batch_id: studentSession.batch_id || "",
+      registration_no: studentSession.registration_no,
+    };
   }
   if (!session) return undefined;
   const em = (session.user.email || "").toLowerCase();

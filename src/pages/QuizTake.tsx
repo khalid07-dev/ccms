@@ -3,7 +3,7 @@ import { Navigate, useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, quizEligibility, saveAttemptToSupabase, submitQuizAttemptSecure, submitQuizAttemptSecureForStudent, findStudentByIdentity, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, quizEligibility, saveAttemptToSupabase, submitQuizAttemptSecure, submitQuizAttemptSecureForStudent, quizSubmitErrorMessage, findStudentByIdentity, uid, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bnNum } from "../lib/demo";
 import { Card, btnPrimary } from "../components/ui";
@@ -20,6 +20,7 @@ export default function QuizTake() {
   const [left, setLeft] = useState(0);
   const [done, setDone] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const submitted = useRef(false);
   // "Me as a student": a roll-number session identifies the student directly;
   // a Supabase-auth login falls back to email/name matching.
@@ -71,12 +72,12 @@ export default function QuizTake() {
   }
   async function submit() {
     if (submitted.current || !quiz) return; submitted.current = true;
-    setSubmitting(true);
+    setSubmitting(true); setSubmitError("");
     const selected = quiz.questions.map((_, i) => answers[i] ?? -1);
     // Secure path first: server scores from selected indexes only. A
     // roll-number student uses the 021 student RPC (the 010 RPC needs an
     // auth session); staff / auth students use the 010 RPC as before.
-    const secure = student && me
+    const { result: secure, error: secureError } = student && me
       ? await submitQuizAttemptSecureForStudent(quiz.id, me.id, selected)
       : await submitQuizAttemptSecure(quiz.id, selected);
     if (secure) {
@@ -87,7 +88,19 @@ export default function QuizTake() {
       setSubmitting(false);
       return;
     }
-    // Fallback (RPC unavailable / migration not run yet): legacy client scoring.
+    // Supabase mode: the server refused the attempt (attempt limit, time
+    // window, not enrolled, ...). NEVER fall back to client-side scoring
+    // here — students' questions carry answer -1, so local scoring would
+    // be wrong (unanswered questions would even count as correct), and a
+    // fake score would be shown. Show the real reason and allow a retry.
+    if (isConfigured && supabase) {
+      setSubmitError(quizSubmitErrorMessage(secureError));
+      submitted.current = false;
+      setSubmitting(false);
+      return;
+    }
+    // Demo mode only (no Supabase): legacy client scoring — the only path
+    // available, and demo questions carry the real answer key locally.
     let correct = 0, score = 0;
     quiz.questions.forEach((q, i) => {
       if (answers[i] === q.answer) { correct++; score += q.marks; }
@@ -128,6 +141,7 @@ export default function QuizTake() {
           <button disabled={idx === 0} onClick={() => setIdx(idx - 1)} className="border px-4 py-2 rounded-lg disabled:opacity-40">← {t("আগের", "Previous")}</button>
           {idx < quiz.questions.length - 1 ? <button onClick={() => setIdx(idx + 1)} className={btnPrimary}>{t("পরের", "Next")} →</button> : <button onClick={submit} disabled={submitting} className={btnPrimary}>{submitting ? t("জমা হচ্ছে...", "Submitting...") : t("জমা দিন", "Submit")}</button>}
         </div>
+        {submitError && <p className="mt-3 text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{submitError}</p>}
       </Card>
       <p className="text-xs text-slate-500 text-center">{t("সময় শেষ হলে উত্তর নিজে থেকেই জমা হবে। নম্বর সার্ভারে হিসাব হয়।", "Answers auto-submit when time runs out. Scoring happens on the server.")}</p>
     </div>

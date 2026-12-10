@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, mutate, saveQuizToSupabase, uid, type DB } from "../lib/store";
+import { isConfigured } from "../lib/supabase";
 import { todayISO, type QuestionBankItem } from "../lib/demo";
 import { Card, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import type { QuizQ } from "../lib/demo";
@@ -44,8 +45,12 @@ export default function QuizCreate() {
       attempt_limit: Math.max(1, Number(attemptLimit) || 1), negative_mark: Math.max(0, Number(negativeMark) || 0),
       pass_mark: Math.max(0, Number(passMark) || 0), is_active: isActive,
     };
+    // Supabase first: only add locally + navigate when the server saved it.
+    // A failed save used to navigate away as if published (local-only quiz).
+    // In demo mode (no Supabase) the local save is the only path, so allow it.
+    const saved = await saveQuizToSupabase(quiz);
+    if (isConfigured && !saved.ok) return setMsg(t("Supabase-এ সংরক্ষণ হয়নি", "Could not save to Supabase") + (saved.error ? ": " + saved.error : "") + t(" — আবার চেষ্টা করুন।", " — please try again."));
     mutate((d) => { d.quizzes.unshift(quiz as any); });
-    await saveQuizToSupabase(quiz);
     nav("/quiz");
   }
   return (
