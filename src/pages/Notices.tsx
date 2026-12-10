@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, uploadCourseThumbnail, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { todayISO, type Notice } from "../lib/demo";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
@@ -12,6 +12,7 @@ interface NoticeExt extends Notice {
   scope?: Scope; batch_id?: string; course_id?: string; student_id?: string;
   publish_date?: string; expiry_date?: string; is_published?: boolean;
   created_at?: string;
+  attachment_url?: string; attachment_name?: string;
 }
 interface AppNotification {
   id: string; user_id?: string | null; student_id?: string | null;
@@ -37,6 +38,8 @@ async function saveNoticeToSupabase(n: NoticeExt): Promise<string | null> {
       publish_date: n.publish_date || todayISO(),
       expiry_date: n.expiry_date || null,
       is_published: n.is_published !== false,
+      attachment_url: n.attachment_url || null,
+      attachment_name: n.attachment_name || null,
     };
     let res;
     if (n.id && isUuid(n.id)) {
@@ -86,6 +89,7 @@ const mapNotice = (r: any): NoticeExt => ({
   student_id: r.student_id || undefined, publish_date: r.publish_date || undefined,
   expiry_date: r.expiry_date || undefined, is_published: r.is_published !== false,
   created_at: r.created_at || undefined,
+  attachment_url: r.attachment_url || undefined, attachment_name: r.attachment_name || undefined,
 });
 
 export default function Notices() {
@@ -109,6 +113,31 @@ export default function Notices() {
   const [pinned, setPinned] = useState(false);
   const [isPublished, setIsPublished] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Result-sheet PDF attachment (device upload only — no URL field).
+  // Uploaded to the public 'course-materials' bucket under result-sheets/
+  // (staff-upload + public-read policies from migration 019 already exist).
+  const [attachmentUrl, setAttachmentUrl] = useState("");
+  const [attachmentName, setAttachmentName] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+
+  const handleAttachmentFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError("");
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setUploadError(t("শুধু PDF ফাইল আপলোড করা যাবে।", "Only PDF files can be uploaded."));
+      return;
+    }
+    setUploading(true);
+    const res = await uploadCourseThumbnail(file, "result-sheets");
+    setUploading(false);
+    if (!res.url) {
+      setUploadError(res.error ? t("আপলোড হয়নি: ", "Upload failed: ") + res.error : t("আপলোড হয়নি — আবার চেষ্টা করুন।", "Upload failed — please try again."));
+      return;
+    }
+    setAttachmentUrl(res.url);
+    setAttachmentName(file.name);
+  };
 
   const staff = roles.some((r) => ["super_admin", "admin"].includes(r));
 
@@ -203,6 +232,7 @@ export default function Notices() {
   const resetForm = () => {
     setEditingId(null); setTitle(""); setBody(""); setScope("general"); setTargetId("");
     setPublishDate(todayISO()); setExpiryDate(""); setPinned(false); setIsPublished(true);
+    setAttachmentUrl(""); setAttachmentName(""); setUploadError("");
   };
 
   const startEdit = (n: NoticeExt) => {
@@ -211,6 +241,7 @@ export default function Notices() {
     setTargetId(n.scope === "batch" ? (n.batch_id || "") : n.scope === "course" ? (n.course_id || "") : n.scope === "student" ? (n.student_id || "") : "");
     setPublishDate(n.publish_date || n.date || todayISO()); setExpiryDate(n.expiry_date || "");
     setPinned(!!n.pinned); setIsPublished(n.is_published !== false);
+    setAttachmentUrl(n.attachment_url || ""); setAttachmentName(n.attachment_name || ""); setUploadError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -233,12 +264,13 @@ export default function Notices() {
       student_id: scope === "student" ? targetId || undefined : undefined,
       publish_date: publishDate || todayISO(), expiry_date: expiryDate || undefined,
       is_published: isPublished,
+      attachment_url: attachmentUrl || undefined, attachment_name: attachmentName || undefined,
     };
     const sbId = await saveNoticeToSupabase(rec);
     const finalId = sbId || rec.id;
     mutate((d) => {
       const i = d.notices.findIndex((x) => x.id === editingId || x.id === finalId);
-      const demoRec: Notice = { id: finalId, title: rec.title, body: rec.body, date: rec.date, pinned: rec.pinned };
+      const demoRec: Notice = { id: finalId, title: rec.title, body: rec.body, date: rec.date, pinned: rec.pinned, attachment_url: rec.attachment_url, attachment_name: rec.attachment_name };
       if (i >= 0) d.notices[i] = demoRec; else d.notices.unshift(demoRec);
     });
     setNotices((prev) => {
@@ -296,6 +328,13 @@ export default function Notices() {
                 {staff && isScheduled(n) && <Badge tone="slate">{t("নির্ধারিত", "Scheduled")}</Badge>}
               </div>
               <p className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{n.body}</p>
+              {n.attachment_url && (
+                <p className="mt-2">
+                  <a href={n.attachment_url} target="_blank" rel="noreferrer" download={n.attachment_name || "result-sheet.pdf"} className="inline-flex items-center gap-1.5 text-sm font-semibold text-royal bg-royal/10 px-3 py-1.5 rounded-lg hover:bg-royal/20">
+                    📄 {t("ফলাফল শিট (PDF) ডাউনলোড", "Download result sheet (PDF)")} — {n.attachment_name || "result-sheet.pdf"}
+                  </a>
+                </p>
+              )}
               <p className="text-xs text-slate-400 mt-1">{n.publish_date || n.date}{n.expiry_date ? ` — ${t("মেয়াদ:", "Expires:")} ${n.expiry_date}` : ""}</p>
               {staff && (
                 <div className="flex gap-2 mt-2">
@@ -357,6 +396,20 @@ export default function Notices() {
               <div className="flex gap-4 text-sm">
                 <label className="flex items-center gap-1.5"><input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />{t("গুরুত্বপূর্ণ (পিন)", "Pinned")}</label>
                 <label className="flex items-center gap-1.5"><input type="checkbox" checked={isPublished} onChange={(e) => setIsPublished(e.target.checked)} />{t("প্রকাশিত", "Published")}</label>
+              </div>
+              <div>
+                <label className="text-sm font-medium">{t("ফলাফল শিট (PDF) — ডিভাইস থেকে আপলোড করুন", "Result sheet (PDF) — upload from device")}</label>
+                <input type="file" accept="application/pdf,.pdf" className={inputCls + " mt-1"} onChange={(e) => handleAttachmentFile(e.target.files?.[0])} />
+                {uploading && <p className="text-sm text-slate-500 mt-1">{t("আপলোড হচ্ছে...", "Uploading...")}</p>}
+                {uploadError && <p className="text-sm text-red-600 mt-1">{uploadError}</p>}
+                {attachmentUrl && (
+                  <p className="text-sm mt-2 flex items-center gap-2 flex-wrap">
+                    <span className="text-emerald-700 font-medium">📄 {attachmentName || t("ফলাফল শিট", "Result sheet")}</span>
+                    <a href={attachmentUrl} target="_blank" rel="noreferrer" className="text-royal underline underline-offset-2">{t("দেখুন", "View")}</a>
+                    <button type="button" className="text-red-600" onClick={() => { setAttachmentUrl(""); setAttachmentName(""); }}>{t("সরান", "Remove")}</button>
+                  </p>
+                )}
+                <p className="text-xs text-slate-500 mt-1">{t("পরীক্ষার ফলাফলের PDF শিট এখানে দিলে নোটিশে ডাউনলোড লিংক হিসেবে দেখাবে।", "Attach the exam result-sheet PDF here and it will appear as a download link on the notice.")}</p>
               </div>
               <div className="flex gap-2">
                 <button className={btnPrimary} disabled={saving}>{saving ? t("সংরক্ষণ হচ্ছে...", "Saving...") : editingId ? t("আপডেট করুন", "Update") : t("প্রকাশ করুন", "Publish")}</button>

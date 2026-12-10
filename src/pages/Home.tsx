@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
-import { getDB, loadFromSupabase, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, type DB } from "../lib/store";
 import type { Course } from "../lib/demo";
 import { loadCMSContents, loadTestimonials, type WebsiteContent, type Testimonial } from "../lib/cms";
 
@@ -40,7 +40,7 @@ const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-B
 // students (via CMS Testimonials) — never present samples as real people.
 const SUCCESS_SAMPLES = [
   { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", photo: "/images/students/student-1.webp", division: "বিজ্ঞান", position: "৩য় স্থান", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
-  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", photo: "/images/students/student-2.webp", division: "মানবিক", position: "১ম স্থান", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
+  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", photo: "/images/students/student-2.webp", division: "মানবিক", position: "১ম স্থান", quote: ["কন্টেস্ট কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Contest quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
   { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", photo: "/images/students/student-3.webp", division: "বিজ্ঞান", position: "৭ম স্থান", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
   { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", photo: "/images/students/student-4.webp", division: "বাণিজ্য", position: "২য় স্থান", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
   { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", photo: "/images/students/student-5.webp", division: "মানবিক", position: "১২তম স্থান", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
@@ -69,12 +69,15 @@ export default function Home() {
   const [db, setDb] = useState<DB>(() => getDB());
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   const liveCourses = db.courses.filter((c) => c.is_published !== false);
+  // Next scheduled Contest Quiz (not daily — 1–2 times a week on specific
+  // dates). Shown prominently so visitors know the exact date and time.
+  const nextQuiz = nextScheduledQuiz(db);
   const batchesOf = (courseId: string) => db.batches.filter((b) => b.course_id === courseId);
   const modeLabel = (m: string) => (m === "both" ? "Online + Offline" : m === "online" ? "Online" : m === "offline" ? "Offline" : m);
   // The three original seed rows are samples even when they come from
   // Supabase (the seed has no sample flag there).
   const isSampleCourse = (c: { sample?: boolean; slug: string }) => !!c.sample || ["ssc-science", "hsc-science", "medical-admission"].includes(c.slug);
-  const links = [["#courses", t("কোর্স", "Courses")], ["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("দৈনিক কুইজ", "Daily Quiz")], ["#contact", t("যোগাযোগ", "Contact")]];
+  const links = [["#courses", t("কোর্স", "Courses")], ["#services", t("সেবা", "Services")], ["#branch", t("শাখা", "Branch")], ["/quiz", t("কন্টেস্ট কুইজ", "Contest Quiz")], ["#contact", t("যোগাযোগ", "Contact")]];
 
   // Dynamic CMS content (migration 011). Only published rows render; when
   // there are no CMS rows at all the page looks exactly as before.
@@ -311,6 +314,30 @@ export default function Home() {
         </div>
       )}
 
+      {/* পরবর্তী কন্টেস্ট কুইজ — scheduled 1–2 times a week, not daily */}
+      <section className="py-14 bg-mist">
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="bg-gradient-to-r from-navy to-royal text-white rounded-2xl p-6 md:p-8 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-sm opacity-80 flex items-center gap-2"><Trophy size={16} className="text-amber-400" /> {t("পরবর্তী কন্টেস্ট কুইজ", "Next Contest Quiz")}</p>
+              {nextQuiz ? (
+                <>
+                  <p className="text-2xl font-bold mt-1">{nextQuiz.title}</p>
+                  <p className="mt-1">🗓️ {nextQuiz.date}{nextQuiz.start_at ? ` · ${nextQuiz.start_at.slice(11, 16)}` : ""}{nextQuiz.end_at ? ` – ${nextQuiz.end_at.slice(11, 16)}` : ""} · {quizStatus(nextQuiz) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now") : t("আসন্ন", "Upcoming")}</p>
+                  <p className="text-sm opacity-80 mt-1">{t("কন্টেস্ট কুইজ প্রতিদিন হয় না — সপ্তাহে ১–২ বার নির্দিষ্ট তারিখ ও সময়ে হয়।", "Contest Quiz is not daily — it is held 1–2 times a week on specific dates and times.")}</p>
+                </>
+              ) : (
+                <p className="text-xl font-bold mt-1">{t("এই মুহূর্তে কোনো আসন্ন কন্টেস্ট কুইজ নেই।", "No upcoming Contest Quiz right now.")}</p>
+              )}
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              {nextQuiz && <a href={`/quiz/${nextQuiz.id}`} className="bg-white text-navy font-semibold px-5 py-3 rounded-xl text-sm">{t("কুইজ দেখুন", "View quiz")}</a>}
+              <a href="/quiz" className="border border-white/60 text-white font-semibold px-5 py-3 rounded-xl text-sm">{t("সব কুইজ", "All quizzes")}</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* সফল যারা — real CMS testimonials when published, otherwise SAMPLE */}
       <section className="py-20 bg-white">
         <div className="max-w-6xl mx-auto px-4">
@@ -449,7 +476,7 @@ export default function Home() {
           </div>
           <div className="text-sm space-y-2">
             <p><a href={MAP_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">{t("ম্যাপে শাখা দেখুন", "View branch on map")}</a></p>
-            <p><a href="/quiz" className="underline underline-offset-2">{t("দৈনিক কুইজ", "Daily quiz")}</a></p>
+            <p><a href="/quiz" className="underline underline-offset-2">{t("কন্টেস্ট কুইজ", "Contest Quiz")}</a></p>
             <p><a href="/admission" className="underline underline-offset-2">{t("ভর্তি ফরম", "Admission form")}</a></p>
             <p className="text-xs md:text-right pt-4">©Copyright reserved to Contest Coaching Center 2026</p>
           </div>

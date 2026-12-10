@@ -227,7 +227,30 @@ export default function Students() {
           </Card>
           <Card>
             <h3 className="font-bold">{t("পরীক্ষার ফল", "Exam results")}</h3>
-            {results.length ? results.map((r) => { const e = db.exams.find((x) => x.id === r.exam_id); return <p key={r.id} className="text-sm mt-1">{e?.title} — <b>{r.marks}/{e?.total_marks}</b></p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ফল নেই।", "No results.")}</p>}
+            {results.length ? (() => {
+              const courseOf = (examId: string) => {
+                const e = db.exams.find((x) => x.id === examId);
+                if (!e) return t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+                if (e.course_id) { const c = db.courses.find((x) => x.id === e.course_id); if (c) return lang === "bn" ? c.title_bn : c.title_en; }
+                const b = db.batches.find((x) => x.id === e.batch_id);
+                const c = b ? db.courses.find((x) => x.id === b.course_id) : undefined;
+                return c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+              };
+              const groups = new Map<string, { marks: string; key: string }[]>();
+              results.forEach((r) => {
+                const e = db.exams.find((x) => x.id === r.exam_id);
+                const name = courseOf(r.exam_id);
+                const list = groups.get(name) || [];
+                list.push({ marks: `${e?.title || ""} — ${r.marks}/${e?.total_marks ?? ""}`, key: r.id });
+                groups.set(name, list);
+              });
+              return [...groups.entries()].map(([name, rows]) => (
+                <div key={name} className="mt-3 first:mt-2">
+                  <p className="text-xs font-bold text-royal uppercase tracking-wide">{name}</p>
+                  {rows.map((row) => <p key={row.key} className="text-sm mt-1"><b>{row.marks}</b></p>)}
+                </div>
+              ));
+            })() : <p className="text-sm text-slate-500 mt-2">{t("কোনো ফল নেই।", "No results.")}</p>}
             <h3 className="font-bold mt-5">{t("কুইজ প্রচেষ্টা", "Quiz attempts")}</h3>
             {attempts.length ? attempts.map((a) => { const qz = db.quizzes.find((x) => x.id === a.quiz_id); return <p key={a.id} className="text-sm mt-1">{qz?.title || a.quiz_id} — <b>{bnNum(a.score, lang)}/{bnNum(a.total, lang)}</b> · {a.date}</p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো কুইজ প্রচেষ্টা নেই।", "No quiz attempts.")}</p>}
           </Card>

@@ -50,7 +50,8 @@ export default function QuizCreate() {
   }
   return (
     <div className="space-y-5 max-w-3xl">
-      <h1 className="text-2xl font-bold text-navy">{t("নতুন কুইজ তৈরি", "Create a new quiz")}</h1>
+      <h1 className="text-2xl font-bold text-navy">{t("নতুন কন্টেস্ট কুইজ তৈরি", "Create a new Contest Quiz")}</h1>
+      <p className="text-sm text-slate-500">{t("কন্টেস্ট কুইজ প্রতিদিন হয় না — সপ্তাহে ১–২ বার নির্দিষ্ট তারিখ ও সময়ে হয়। নিচে কুইজের তারিখ, শুরুর সময় ও শেষের সময় ঠিক করে দিন — শিক্ষার্থীরা শুধু ওই সময়েই কুইজ দিতে পারবে।", "Contest Quiz is not daily — it is held 1–2 times a week on specific dates. Set the quiz date, start time and end time below — students can only take it inside that window.")}</p>
       <Card><form onSubmit={submit} className="space-y-4">
         <input className={inputCls} placeholder={t("কুইজের শিরোনাম *", "Quiz title *")} value={title} onChange={(e) => setTitle(e.target.value)} required />
         <textarea className={inputCls} rows={2} placeholder={t("বিবরণ (ঐচ্ছিক)", "Description (optional)")} value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -58,17 +59,16 @@ export default function QuizCreate() {
           <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={subject} onChange={(e) => setSubject(e.target.value)} />
           <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="general">{t("সাধারণ", "General")}</option>
-            <option value="daily">{t("দৈনিক", "Daily")}</option>
             <option value="weekly">{t("সাপ্তাহিক", "Weekly")}</option>
             <option value="model">{t("মডেল টেস্ট", "Model test")}</option>
             <option value="admission">{t("ভর্তি প্রস্তুতি", "Admission prep")}</option>
           </select>
           <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>{db.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-          <input className={inputCls} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <label className="text-sm text-slate-500">{t("কুইজের তারিখ", "Quiz date")}<input className={inputCls} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <input className={inputCls} type="number" min={1} placeholder={t("সময়সীমা (মিনিট)", "Time limit (min)")} value={limit} onChange={(e) => setLimit(e.target.value)} />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> {t("সক্রিয় (শিক্ষার্থীরা দিতে পারবে)", "Active (students can take it)")}</label>
-          <label className="text-sm text-slate-500">{t("শুরুর সময়", "Start time")}<input className={inputCls} type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></label>
-          <label className="text-sm text-slate-500">{t("শেষের সময়", "End time")}<input className={inputCls} type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} /></label>
+          <label className="text-sm text-slate-500">{t("শুরুর সময় (তারিখ ও সময়)", "Start time (date & time)")}<input className={inputCls} type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></label>
+          <label className="text-sm text-slate-500">{t("শেষের সময় (তারিখ ও সময়)", "End time (date & time)")}<input className={inputCls} type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} /></label>
           <label className="text-sm text-slate-500">{t("চেষ্টার সংখ্যা", "Attempt limit")}<input className={inputCls} type="number" min={1} value={attemptLimit} onChange={(e) => setAttemptLimit(e.target.value)} /></label>
           <label className="text-sm text-slate-500">{t("নেগেটিভ মার্ক (ভুল উত্তরে)", "Negative mark (per wrong answer)")}<input className={inputCls} type="number" min={0} step="0.25" value={negativeMark} onChange={(e) => setNegativeMark(e.target.value)} /></label>
           <label className="text-sm text-slate-500">{t("পাস মার্ক", "Pass mark")}<input className={inputCls} type="number" min={0} step="0.5" value={passMark} onChange={(e) => setPassMark(e.target.value)} /></label>

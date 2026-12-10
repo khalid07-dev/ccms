@@ -38,10 +38,19 @@ const isUuid = (id: string) => UUID_RE.test(id);
 async function saveExamToSupabase(exam: Exam): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
   try {
-    const payload: any = { title: exam.title, subject: exam.subject || "", batch_id: exam.batch_id && isUuid(exam.batch_id) ? exam.batch_id : null, exam_date: exam.date, total_marks: exam.total_marks };
+    // Full payload (022 columns: course_id + mode). If the 022 migration
+    // has not been run yet the insert fails on the unknown columns — retry
+    // with the base payload so the exam still saves.
+    const full: any = { title: exam.title, subject: exam.subject || "", batch_id: exam.batch_id && isUuid(exam.batch_id) ? exam.batch_id : null, course_id: exam.course_id && isUuid(exam.course_id) ? exam.course_id : null, mode: exam.mode || "offline", exam_date: exam.date, total_marks: exam.total_marks };
+    const base: any = { title: exam.title, subject: exam.subject || "", batch_id: exam.batch_id && isUuid(exam.batch_id) ? exam.batch_id : null, exam_date: exam.date, total_marks: exam.total_marks };
     let res;
-    if (exam.id && isUuid(exam.id)) res = await supabase.from("exams").update(payload).eq("id", exam.id).select("id").single();
-    else res = await supabase.from("exams").insert(payload).select("id").single();
+    if (exam.id && isUuid(exam.id)) {
+      res = await supabase.from("exams").update(full).eq("id", exam.id).select("id").single();
+      if (res.error) res = await supabase.from("exams").update(base).eq("id", exam.id).select("id").single();
+    } else {
+      res = await supabase.from("exams").insert(full).select("id").single();
+      if (res.error) res = await supabase.from("exams").insert(base).select("id").single();
+    }
     if (res.error || !res.data) return null;
     return res.data.id as string;
   } catch { return null; }
@@ -71,9 +80,11 @@ export default function Exams() {
   const [msg, setMsg] = useState("");
   // form
   const [title, setTitle] = useState(""); const [subject, setSubject] = useState("");
+  const [courseId, setCourseId] = useState(""); const [mode, setMode] = useState<"offline" | "online">("offline");
   const [batchId, setBatchId] = useState("b1"); const [date, setDate] = useState(todayISO());
   const [total, setTotal] = useState("50"); const [editingId, setEditingId] = useState("");
   const [selExam, setSelExam] = useState("");
+  const [courseFilter, setCourseFilter] = useState("");
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [sheetStudent, setSheetStudent] = useState("");
 
@@ -86,7 +97,7 @@ export default function Exams() {
           supabase.from("exams").select("*").order("exam_date", { ascending: false }),
           supabase.from("exam_results").select("*"),
         ]);
-        if (!ex.error && ex.data) setExams(ex.data.map((e: any) => ({ id: e.id, title: e.title, subject: e.subject || "", batch_id: e.batch_id || "", date: (e.exam_date || "").slice(0, 10), total_marks: Number(e.total_marks) || 100 })));
+        if (!ex.error && ex.data) setExams(ex.data.map((e: any) => ({ id: e.id, title: e.title, subject: e.subject || "", batch_id: e.batch_id || "", course_id: e.course_id || undefined, mode: (e.mode as "offline" | "online") || "offline", date: (e.exam_date || "").slice(0, 10), total_marks: Number(e.total_marks) || 100 })));
         if (!rs.error && rs.data) setResults(rs.data.map((r: any) => ({ id: r.id, exam_id: r.exam_id, student_id: r.student_id, marks: Number(r.marks) || 0 })));
       } catch { /* demo fallback already in state */ }
     })();
@@ -147,14 +158,39 @@ export default function Exams() {
     const batch = db.batches.find((b) => b.id === e.batch_id);
     return (batch && myCourseIds.has(batch.course_id)) || db.enrollments.some((en) => en.student_id === me.id && en.batch_id === e.batch_id);
   });
+  // Exams live under a course: an exam's course is its own course_id, or
+  // its batch's course when the row predates migration 022.
+  const courseOfExam = (e: Exam) => {
+    if (e.course_id) return db.courses.find((c) => c.id === e.course_id);
+    const batch = db.batches.find((b) => b.id === e.batch_id);
+    return batch ? db.courses.find((c) => c.id === batch.course_id) : undefined;
+  };
+  const courseName = (e: Exam) => {
+    const c = courseOfExam(e);
+    return c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+  };
+  const filteredExams = courseFilter ? visibleExams.filter((e) => courseOfExam(e)?.id === courseFilter) : visibleExams;
+  // Group the visible exams under their course, in course order.
+  const examsByCourse = useMemo(() => {
+    const groups = new Map<string, { name: string; exams: Exam[] }>();
+    filteredExams.forEach((e) => {
+      const c = courseOfExam(e);
+      const key = c?.id || "none";
+      const g = groups.get(key) || { name: c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned"), exams: [] };
+      g.exams.push(e);
+      groups.set(key, g);
+    });
+    return [...groups.values()];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredExams, db.courses, db.batches, lang]);
 
   function startEdit(e: Exam) {
-    setEditingId(e.id); setTitle(e.title); setSubject(e.subject); setBatchId(e.batch_id); setDate(e.date); setTotal(String(e.total_marks));
+    setEditingId(e.id); setTitle(e.title); setSubject(e.subject); setCourseId(courseOfExam(e)?.id || ""); setMode(e.mode || "offline"); setBatchId(e.batch_id); setDate(e.date); setTotal(String(e.total_marks));
   }
-  function resetForm() { setEditingId(""); setTitle(""); setSubject(""); setBatchId(db.batches[0]?.id || "b1"); setDate(todayISO()); setTotal("50"); }
+  function resetForm() { setEditingId(""); setTitle(""); setSubject(""); setCourseId(""); setMode("offline"); setBatchId(db.batches[0]?.id || "b1"); setDate(todayISO()); setTotal("50"); }
   async function saveExam(e: FormEvent) {
     e.preventDefault();
-    const rec: Exam = { id: editingId || uid(), title: title.trim(), subject: subject.trim(), batch_id: batchId, date, total_marks: Number(total) || 100 };
+    const rec: Exam = { id: editingId || uid(), title: title.trim(), subject: subject.trim(), batch_id: batchId, course_id: courseId || undefined, mode, date, total_marks: Number(total) || 100 };
     if (!rec.title) return;
     const sbId = await saveExamToSupabase(rec);
     const finalId = sbId || rec.id;
@@ -190,31 +226,73 @@ export default function Exams() {
   return (
     <div className="space-y-5">
       <style>{`@media print { body * { visibility: hidden; } #marksheet-print, #marksheet-print * { visibility: visible; } #marksheet-print { position: absolute; left: 0; top: 0; width: 100%; } }`}</style>
-      <h1 className="text-2xl font-bold text-navy">{t("পরীক্ষা ও ফলাফল", "Exams & Results")}</h1>
+      <h1 className="text-2xl font-bold text-navy">{t("অফলাইন পরীক্ষা ও ফলাফল", "Offline Exams & Results")}</h1>
       {msg && <p className="text-sm bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg px-3 py-2">{msg}</p>}
+      <p className="text-sm text-slate-600">{t("নিয়মিত পরীক্ষাগুলো অফলাইনে হয় — এডমিন/শিক্ষক এখানে নম্বর বসান, আর শিক্ষার্থীরা নিজের ফলাফল দেখে। পরীক্ষাগুলো কোর্সের আন্ডারে সাজানো থাকে।", "Regular exams are held offline — the admin/teacher enters the marks here, and students view their own results. Exams are organised under their course.")}</p>
       <p className="text-xs text-slate-500">{t("গ্রেড স্কেল: A+ ≥৮০% (GPA ৫.০), A ৭০–৭৯ (৪.০), A- ৬০–৬৯ (৩.৫), B ৫০–৫৯ (৩.০), C ৪০–৪৯ (২.০), D ৩৩–৩৯ (১.০), F <৩৩ (০.০)। পাস নম্বর ৩৩%। সমান নম্বরে মেধা অবস্থান একই হয়।", "Grade scale: A+ ≥80% (GPA 5.0), A 70–79 (4.0), A- 60–69 (3.5), B 50–59 (3.0), C 40–49 (2.0), D 33–39 (1.0), F <33 (0.0). Pass mark 33%. Equal marks share a merit position.")}</p>
 
       {!staff && me && (
         <Card><h2 className="font-bold mb-3">{t("আমার ফলাফল", "My results")} — {me.full_name} ({me.student_id}) {myGpa !== null && <Badge tone="green">GPA {myGpa.toFixed(2)}</Badge>}</h2>
-          {myResults.length ? myResults.map((r) => { const e = exams.find((x) => x.id === r.exam_id); if (!e) return null; const g = gradeFor(r.marks, e.total_marks); const rk = meritRanks(results.filter((x) => x.exam_id === e.id))[me.id]; return (
-            <div key={r.id} className="flex flex-wrap justify-between gap-2 py-2 border-b last:border-0 text-sm"><span><b>{e.title}</b> · {e.subject} · {e.date}</span><span>{bnNum(r.marks, lang)}/{bnNum(e.total_marks, lang)} · {t("গ্রেড", "Grade")} <b>{g.grade}</b> · GPA {g.gpa.toFixed(1)} · {t("মেধা", "Merit")} {bnNum(rk ?? 0, lang)}</span></div>); }) : <Empty text={t("এখনো কোনো ফলাফল নেই।", "No results yet.")} />}
+          {myResults.length ? (() => {
+            const groups = new Map<string, { name: string; rows: { r: ExamResult; e: Exam }[] }>();
+            myResults.forEach((r) => {
+              const e = exams.find((x) => x.id === r.exam_id);
+              if (!e) return;
+              const c = courseOfExam(e);
+              const key = c?.id || "none";
+              const g = groups.get(key) || { name: c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned"), rows: [] };
+              g.rows.push({ r, e });
+              groups.set(key, g);
+            });
+            return [...groups.values()].map((g) => (
+              <div key={g.name} className="mt-3 first:mt-0">
+                <p className="text-xs font-bold text-royal uppercase tracking-wide">{g.name}</p>
+                {g.rows.map(({ r, e }) => { const gr = gradeFor(r.marks, e.total_marks); const rk = meritRanks(results.filter((x) => x.exam_id === e.id))[me.id]; return (
+                  <div key={r.id} className="flex flex-wrap justify-between gap-2 py-2 border-b last:border-0 text-sm"><span><b>{e.title}</b> · {e.subject} · {e.date}</span><span>{bnNum(r.marks, lang)}/{bnNum(e.total_marks, lang)} · {t("গ্রেড", "Grade")} <b>{gr.grade}</b> · GPA {gr.gpa.toFixed(1)} · {t("মেধা", "Merit")} {bnNum(rk ?? 0, lang)}</span></div>); })}
+              </div>
+            ));
+          })() : <Empty text={t("এখনো কোনো ফলাফল নেই।", "No results yet.")} />}
         </Card>
       )}
       {!staff && !me && <Card><Empty text={t("আপনার ভর্তি তথ্য পাওয়া যায়নি — ফলাফল দেখতে আপনার অ্যাকাউন্টের ইমেইল/নামের সঙ্গে মিল থাকতে হবে।", "Your enrollment record was not found — your account email/name must match a student record to see results.")} /></Card>}
 
       <div className="grid md:grid-cols-2 gap-4">
         <Card><h2 className="font-bold mb-3">{t("পরীক্ষার তালিকা", "Exam list")}</h2>
-          {visibleExams.length ? visibleExams.map((e) => { const res = results.filter((r) => r.exam_id === e.id); const avg = res.length ? Math.round(res.reduce((a, r) => a + r.marks, 0) / res.length) : null; return (
-            <div key={e.id} className={`flex justify-between items-center gap-2 py-3 border-b last:border-0 ${selExam === e.id ? "bg-slate-50" : ""}`}>
-              <button onClick={() => { setSelExam(e.id); setMarks({}); setSheetStudent(""); }} className="text-left flex-1"><b>{e.title}</b><p className="text-sm text-slate-500">{e.subject} · {e.date} · {t("মোট", "Total")} {bnNum(e.total_marks, lang)} {avg !== null ? `· ${t("গড়", "Avg")} ${bnNum(avg, lang)}` : ""}</p></button>
-              {staff && <span className="flex gap-1 shrink-0"><button onClick={() => startEdit(e)} className="text-xs border rounded px-2 py-1">{t("সম্পাদনা", "Edit")}</button><button onClick={() => delExam(e.id)} className="text-xs border rounded px-2 py-1 text-red-600">{t("মুছুন", "Delete")}</button></span>}
-            </div>); }) : <Empty text={t("কোনো পরীক্ষা নেই।", "No exams.")} />}
+          <div className="mb-3">
+            <select className={inputCls} value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} aria-label={t("কোর্স", "Course")}>
+              <option value="">{t("সব কোর্স", "All courses")}</option>
+              {db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}
+            </select>
+          </div>
+          {examsByCourse.length ? examsByCourse.map((g) => (
+            <div key={g.name} className="mt-3 first:mt-0">
+              <p className="text-xs font-bold text-royal uppercase tracking-wide border-b pb-1">{g.name}</p>
+              {g.exams.map((e) => { const res = results.filter((r) => r.exam_id === e.id); const avg = res.length ? Math.round(res.reduce((a, r) => a + r.marks, 0) / res.length) : null; return (
+                <div key={e.id} className={`flex justify-between items-center gap-2 py-3 border-b last:border-0 ${selExam === e.id ? "bg-slate-50" : ""}`}>
+                  <button onClick={() => { setSelExam(e.id); setMarks({}); setSheetStudent(""); }} className="text-left flex-1"><b>{e.title}</b><p className="text-sm text-slate-500">{e.subject} · {e.date} · {t("মোট", "Total")} {bnNum(e.total_marks, lang)} {avg !== null ? `· ${t("গড়", "Avg")} ${bnNum(avg, lang)}` : ""}</p></button>
+                  <span className="shrink-0"><Badge tone={e.mode === "online" ? "blue" : "slate"}>{e.mode === "online" ? t("অনলাইন", "Online") : t("অফলাইন", "Offline")}</Badge></span>
+                  {staff && <span className="flex gap-1 shrink-0"><button onClick={() => startEdit(e)} className="text-xs border rounded px-2 py-1">{t("সম্পাদনা", "Edit")}</button><button onClick={() => delExam(e.id)} className="text-xs border rounded px-2 py-1 text-red-600">{t("মুছুন", "Delete")}</button></span>}
+                </div>); })}
+            </div>
+          )) : <Empty text={t("কোনো পরীক্ষা নেই।", "No exams.")} />}
         </Card>
         {staff && <Card><h2 className="font-bold mb-3">{editingId ? t("পরীক্ষা সম্পাদনা", "Edit exam") : t("নতুন পরীক্ষা", "New exam")}</h2>
           <form onSubmit={saveExam} className="space-y-3">
             <input className={inputCls} placeholder={t("পরীক্ষার নাম *", "Exam name *")} value={title} onChange={(e) => setTitle(e.target.value)} required />
             <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={subject} onChange={(e) => setSubject(e.target.value)} />
-            <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>{db.batches.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}</select>
+            <label className="block text-sm text-slate-500">{t("কোর্স", "Course")}
+              <select className={inputCls + " mt-1"} value={courseId} onChange={(e) => { setCourseId(e.target.value); const first = db.batches.find((b) => b.course_id === e.target.value); if (first) setBatchId(first.id); }}>
+                <option value="">{t("কোর্স বাছুন", "Choose a course")}</option>
+                {db.courses.map((c) => <option key={c.id} value={c.id}>{lang === "bn" ? c.title_bn : c.title_en}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm text-slate-500">{t("ধরন", "Type")}
+              <select className={inputCls + " mt-1"} value={mode} onChange={(e) => setMode(e.target.value as "offline" | "online")}>
+                <option value="offline">{t("অফলাইন (সাধারণ)", "Offline (usual)")}</option>
+                <option value="online">{t("অনলাইন", "Online")}</option>
+              </select>
+            </label>
+            <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>{db.batches.filter((b) => !courseId || b.course_id === courseId).map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}</select>
             <label className="block text-sm text-slate-500">{t("পরীক্ষার তারিখ", "Exam date")}<input className={inputCls} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
             <input className={inputCls} type="number" min={1} placeholder={t("মোট নম্বর", "Total marks")} value={total} onChange={(e) => setTotal(e.target.value)} />
             <div className="flex gap-2"><button className={btnPrimary}>{editingId ? t("সংরক্ষণ করুন", "Save") : t("যোগ করুন", "Add")}</button>{editingId && <button type="button" onClick={resetForm} className={btnGhost}>{t("বাতিল", "Cancel")}</button>}</div>

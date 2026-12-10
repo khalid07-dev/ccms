@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, quizEligibility, type DB } from "../lib/store";
-import { bnNum, todayISO } from "../lib/demo";
+import { getDB, loadFromSupabase, quizEligibility, quizStatus, quizStartsAt, type DB } from "../lib/store";
+import { bnNum } from "../lib/demo";
 import { Card, Badge, Empty, btnPrimary } from "../components/ui";
 import { Trophy } from "lucide-react";
 
@@ -11,14 +11,24 @@ export default function QuizList() {
   const { session, roles, loading, student } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<"all" | "upcoming" | "live" | "ended">("all");
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
   const myId = student?.id || session?.user.id;
   const myName = student?.full_name || (session?.user.user_metadata as any)?.full_name || "";
-  const list = db.quizzes.filter((q) => filter === "all" || q.date === filter).sort((a, b) => b.date.localeCompare(a.date));
+  // Contest Quiz is NOT daily — quizzes are scheduled 1-2 times a week on
+  // specific dates. Sort: live + upcoming first (soonest first), then ended.
+  const list = db.quizzes
+    .filter((q) => filter === "all" || quizStatus(q) === filter)
+    .sort((a, b) => {
+      const sa = quizStatus(a), sb = quizStatus(b);
+      if (sa === "ended" && sb !== "ended") return 1;
+      if (sa !== "ended" && sb === "ended") return -1;
+      if (sa !== "ended" && sb !== "ended") return quizStartsAt(a) - quizStartsAt(b);
+      return b.date.localeCompare(a.date);
+    });
   const withEligibility = list.map((q) => ({ q, elig: quizEligibility(db, q, session, roles, student) }));
   const hiddenCount = staff ? 0 : withEligibility.filter((x) => !x.elig.ok).length;
   const visible = staff ? withEligibility : withEligibility.filter((x) => x.elig.ok);
@@ -32,10 +42,15 @@ export default function QuizList() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
-        <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("দৈনিক কুইজ", "Daily quiz")}</h1>
-        <div className="flex gap-2 flex-wrap">{staff && <><Link to="/quiz/new" className={btnPrimary}>{t("নতুন কুইজ তৈরি", "Create quiz")}</Link><Link to="/quiz/question-bank" className="border px-4 py-2 rounded-lg bg-white">{t("প্রশ্ন ব্যাংক", "Question bank")}</Link><Link to="/quiz/results" className="border px-4 py-2 rounded-lg bg-white">{t("ফলাফল", "Results")}</Link></>}<Link to="/quiz/leaderboard" className="border px-4 py-2 rounded-lg bg-white">{t("র‍্যাংকিং", "Ranking")}</Link></div>
+        <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("কন্টেস্ট কুইজ", "Contest Quiz")}</h1>
+        <div className="flex gap-2 flex-wrap">{staff && <><Link to="/quiz/new" className={btnPrimary}>{t("নতুন কুইজ তৈরি", "Create quiz")}</Link><Link to="/quiz/question-bank" className="border px-4 py-2 rounded-lg bg-white">{t("প্রশ্ন ব্যাংক", "Question bank")}</Link><Link to="/quiz/results" className="border px-4 py-2 rounded-lg bg-white">{t("কুইজ রেজাল্ট", "Quiz results")}</Link></>}<Link to="/quiz/leaderboard" className="border px-4 py-2 rounded-lg bg-white">{t("লিডারবোর্ড", "Leaderboard")}</Link></div>
       </div>
-      <div className="flex gap-2 flex-wrap"><button onClick={() => setFilter("all")} className={`px-3 py-1.5 rounded-full text-sm ${filter === "all" ? "bg-navy text-white" : "bg-white border"}`}>{t("সব", "All")}</button><button onClick={() => setFilter(todayISO())} className={`px-3 py-1.5 rounded-full text-sm ${filter === todayISO() ? "bg-navy text-white" : "bg-white border"}`}>{t("আজকের", "Today")}</button></div>
+      <div className="flex gap-2 flex-wrap">
+        {([["all", t("সব", "All")], ["upcoming", t("আসন্ন", "Upcoming")], ["live", t("চলমান", "Live now")], ["ended", t("শেষ", "Ended")]] as const).map(([v, label]) => (
+          <button key={v} onClick={() => setFilter(v)} className={`px-3 py-1.5 rounded-full text-sm ${filter === v ? "bg-navy text-white" : "bg-white border"}`}>{label}</button>
+        ))}
+      </div>
+      <p className="text-sm text-slate-500">{t("কন্টেস্ট কুইজ প্রতিদিন হয় না — সপ্তাহে ১–২ বার নির্দিষ্ট তারিখ ও সময়ে হয়। কুইজ শুধু তার নির্ধারিত সময়েই দেওয়া যায়।", "Contest Quiz is not daily — it is held 1–2 times a week on specific dates and times. A quiz can only be taken inside its scheduled window.")}</p>
       <Card>
         {visible.length ? visible.map(({ q, elig }) => {
           const myAttempts = db.attempts.filter((a) => a.quiz_id === q.id && (a.student_id === myId || (myName && a.student_name === myName)));
@@ -45,7 +60,7 @@ export default function QuizList() {
           return (
             <div key={q.id} className="flex flex-wrap justify-between items-center gap-3 py-3 border-b last:border-0">
               <div>
-                <b>{q.title}</b>
+                <div className="flex items-center gap-2 flex-wrap"><b>{q.title}</b><Badge tone={quizStatus(q) === "live" ? "green" : quizStatus(q) === "upcoming" ? "blue" : "slate"}>{quizStatus(q) === "live" ? t("চলমান", "Live now") : quizStatus(q) === "upcoming" ? t("আসন্ন", "Upcoming") : t("শেষ", "Ended")}</Badge></div>
                 {q.description && <p className="text-sm text-slate-500">{q.description}</p>}
                 <p className="text-sm text-slate-500">{q.subject} · {fmtWindow(q)} · {bnNum(q.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(q.time_limit_min, lang)} {t("মিনিট", "min")}</p>
                 <p className="text-xs text-slate-500">

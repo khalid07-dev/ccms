@@ -5,34 +5,36 @@ import { Users, BookOpen, UserPlus, Wallet, Trophy, ClipboardCheck } from "lucid
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, leaderboard, quizEligibility, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, leaderboard, quizEligibility, quizStatus, nextScheduledQuiz, findStudentByIdentity, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { gradeFor } from "./Exams";
-import { bdt, bnNum, todayISO } from "../lib/demo";
+import { bdt, bnNum, todayISO, type Exam } from "../lib/demo";
 import { Card, Badge, Reveal } from "../components/ui";
 
 export default function Dashboard() {
   const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
-  const [dashNotices, setDashNotices] = useState<{ title: string; body: string; date: string }[]>([]);
+  const [dashNotices, setDashNotices] = useState<{ title: string; body: string; date: string; attachment_url?: string; attachment_name?: string }[]>([]);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   // Latest notices for the student dashboard (best-effort Supabase read;
   // falls back to the demo list when Supabase is unavailable).
   useEffect(() => {
-    if (!isConfigured || !supabase) { setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date }))); return; }
-    supabase.from("notices").select("title, body, created_at").order("created_at", { ascending: false }).limit(5)
+    if (!isConfigured || !supabase) { setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date, attachment_url: n.attachment_url, attachment_name: n.attachment_name }))); return; }
+    supabase.from("notices").select("title, body, created_at, attachment_url, attachment_name").order("created_at", { ascending: false }).limit(5)
       .then(({ data, error }) => {
-        if (!error && data) setDashNotices(data.map((r: any) => ({ title: r.title, body: r.body || "", date: (r.created_at || "").slice(0, 10) })));
-        else setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date })));
+        if (!error && data) setDashNotices(data.map((r: any) => ({ title: r.title, body: r.body || "", date: (r.created_at || "").slice(0, 10), attachment_url: r.attachment_url || undefined, attachment_name: r.attachment_name || undefined })));
+        else setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date, attachment_url: n.attachment_url, attachment_name: n.attachment_name })));
       });
   }, []);
   if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
   const pending = db.admissions.filter((a) => a.status === "pending").length;
   const collected = db.payments.reduce((s, p) => s + p.amount, 0);
-  const todayQuiz = db.quizzes.filter((q) => q.date === todayISO());
-  const top = leaderboard(db, "", todayISO()).slice(0, 5);
+  // Contest Quiz is NOT daily — it is scheduled 1–2 times a week. Show the
+  // NEXT scheduled quiz (live first, then the nearest upcoming one).
+  const nextQuiz = nextScheduledQuiz(db);
+  const top = leaderboard(db, "", "").slice(0, 5);
 
   // ---- Student self-scoping (RBAC) -----------------------------------------
   // A student-only user sees ONLY their own numbers — never global totals.
@@ -90,9 +92,32 @@ export default function Dashboard() {
     .sort((a, b) => (b.e!.date || "").localeCompare(a.e!.date || ""))
     .slice(0, 5);
   // Students only see quizzes they are actually eligible for.
-  const todayQuizShown = studentOnly
-    ? todayQuiz.filter((q) => quizEligibility(db, q, session, roles, student).ok)
-    : todayQuiz;
+  const nextQuizShown = !nextQuiz ? null
+    : studentOnly && !quizEligibility(db, nextQuiz, session, roles, student).ok ? null
+    : nextQuiz;
+  // My latest quiz attempt (own results) — links to the dedicated results page.
+  const myLatestAttempt = own
+    ? db.attempts.filter((a) => a.student_id === own.student.id).sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0]
+    : undefined;
+  // Exam results grouped by course (an exam's course is its own course_id,
+  // or its batch's course when the row predates migration 022).
+  const courseOfExam = (e: Exam) => {
+    if (e.course_id) { const c = db.courses.find((x) => x.id === e.course_id); if (c) return c; }
+    const b = db.batches.find((x) => x.id === e.batch_id);
+    return b ? db.courses.find((x) => x.id === b.course_id) : undefined;
+  };
+  const myResultsByCourse = (() => {
+    const groups = new Map<string, { name: string; rows: { r: (typeof myLatestResults)[number]["r"]; e: Exam }[] }>();
+    myLatestResults.forEach(({ r, e }) => {
+      const c = courseOfExam(e!);
+      const key = c?.id || "none";
+      const name = c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+      const g = groups.get(key) || { name, rows: [] };
+      g.rows.push({ r, e: e! });
+      groups.set(key, g);
+    });
+    return [...groups.values()];
+  })();
   const stats = studentOnly ? ownStats : [
     { icon: Users, label: t("মোট শিক্ষার্থী", "Total students"), value: bnNum(db.students.length, lang), tone: "bg-blue-100 text-blue-700" },
     { icon: BookOpen, label: t("কোর্স", "Courses"), value: bnNum(db.courses.length, lang), tone: "bg-emerald-100 text-emerald-700" },
@@ -168,15 +193,20 @@ export default function Dashboard() {
           </Card></Reveal>
           <Reveal delay={0.1}><Card>
             <h2 className="font-bold text-navy mb-3">{t("আমার সাম্প্রতিক ফলাফল", "My recent results")}{myAvgGpa != null ? ` · ${t("গড় GPA", "Avg GPA")} ${myAvgGpa.toFixed(2)}` : ""}</h2>
-            {myLatestResults.length ? myLatestResults.map(({ r, e }) => {
-              const g = gradeFor(r.marks, e!.total_marks);
-              return (
-                <div key={r.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
-                  <div><p className="font-medium">{e!.title}</p><p className="text-xs text-slate-500">{e!.date} · {e!.subject}</p></div>
-                  <span><b>{bnNum(r.marks, lang)}/{bnNum(e!.total_marks, lang)}</b> · <Badge tone={g.pass ? "green" : "red"}>{g.grade}</Badge></span>
-                </div>
-              );
-            }) : <p className="text-sm text-slate-500">{t("এখনো কোনো পরীক্ষার ফল নেই।", "No exam results yet.")}</p>}
+            {myResultsByCourse.length ? myResultsByCourse.map((g) => (
+              <div key={g.name} className="mt-2 first:mt-0">
+                <p className="text-xs font-bold text-royal uppercase tracking-wide">{g.name}</p>
+                {g.rows.map(({ r, e }) => {
+                  const gr = gradeFor(r.marks, e.total_marks);
+                  return (
+                    <div key={r.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
+                      <div><p className="font-medium">{e.title}</p><p className="text-xs text-slate-500">{e.date} · {e.subject}</p></div>
+                      <span><b>{bnNum(r.marks, lang)}/{bnNum(e.total_marks, lang)}</b> · <Badge tone={gr.pass ? "green" : "red"}>{gr.grade}</Badge></span>
+                    </div>
+                  );
+                })}
+              </div>
+            )) : <p className="text-sm text-slate-500">{t("এখনো কোনো পরীক্ষার ফল নেই।", "No exam results yet.")}</p>}
             <Link to="/exams" className="text-royal text-sm font-medium">{t("সব ফলাফল দেখুন →", "View all results →")}</Link>
           </Card></Reveal>
         </div>
@@ -185,7 +215,9 @@ export default function Dashboard() {
         <Reveal><Card>
           <h2 className="font-bold text-navy mb-3">{t("নোটিশ", "Notices")}</h2>
           {dashNotices.map((n, i) => (
-            <div key={i} className="py-2 border-b last:border-0"><p className="font-medium text-sm">{n.title}</p><p className="text-sm text-slate-500">{n.body}</p><p className="text-xs text-slate-400 mt-1">{n.date}</p></div>
+            <div key={i} className="py-2 border-b last:border-0"><p className="font-medium text-sm">{n.title}</p><p className="text-sm text-slate-500">{n.body}</p>
+              {n.attachment_url && <a href={n.attachment_url} target="_blank" rel="noreferrer" className="inline-block mt-1 text-sm font-semibold text-royal">📄 {t("ফলাফল শিট (PDF) ডাউনলোড", "Download result sheet (PDF)")} — {n.attachment_name || "result-sheet.pdf"}</a>}
+              <p className="text-xs text-slate-400 mt-1">{n.date}</p></div>
           ))}
           <Link to="/notices" className="text-royal text-sm font-medium">{t("সব নোটিশ দেখুন →", "View all notices →")}</Link>
         </Card></Reveal>
@@ -227,21 +259,26 @@ export default function Dashboard() {
       </Card></Reveal>}
       <div className="grid md:grid-cols-2 gap-4">
         <Reveal><Card>
-          <h2 className="font-bold text-navy mb-3">{t("আজকের কুইজ", "Today's quiz")}</h2>
-          {todayQuizShown.length ? todayQuizShown.map((q) => (
-            <div key={q.id} className="flex items-center justify-between py-2 border-b last:border-0">
-              <div><p className="font-medium">{q.title}</p><p className="text-xs text-slate-500">{q.subject} · {bnNum(q.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(q.time_limit_min, lang)} {t("মিনিট", "min")}</p></div>
-              <Link to={`/quiz/${q.id}`} className="bg-navy text-white px-3 py-1.5 rounded-lg text-sm">{t("পরীক্ষা দিন", "Take quiz")}</Link>
+          <h2 className="font-bold text-navy mb-3">{t("পরবর্তী কন্টেস্ট কুইজ", "Next Contest Quiz")}</h2>
+          {nextQuizShown ? (
+            <div className="flex items-center justify-between py-2 border-b last:border-0">
+              <div>
+                <p className="font-medium">{nextQuizShown.title}</p>
+                <p className="text-xs text-slate-500">{quizStatus(nextQuizShown) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now — you can take it") : `${t("তারিখ:", "Date:")} ${nextQuizShown.date}${nextQuizShown.start_at ? ` · ${nextQuizShown.start_at.slice(11, 16)}` : ""}${nextQuizShown.end_at ? `–${nextQuizShown.end_at.slice(11, 16)}` : ""}`}</p>
+                <p className="text-xs text-slate-500">{nextQuizShown.subject} · {bnNum(nextQuizShown.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(nextQuizShown.time_limit_min, lang)} {t("মিনিট", "min")}</p>
+              </div>
+              <Link to={`/quiz/${nextQuizShown.id}`} className="bg-navy text-white px-3 py-1.5 rounded-lg text-sm whitespace-nowrap">{t("কুইজ দেখুন", "View quiz")}</Link>
             </div>
-          )) : <p className="text-sm text-slate-500">{t("আজ কোনো কুইজ নেই।", "No quiz today.")}</p>}
+          ) : <p className="text-sm text-slate-500">{t("এই মুহূর্তে কোনো আসন্ন কন্টেস্ট কুইজ নেই।", "No upcoming Contest Quiz right now.")}</p>}
+          {studentOnly && myLatestAttempt && <p className="text-sm mt-3">{t("আমার সর্বশেষ কুইজ ফল:", "My latest quiz result:")} <b>{bnNum(myLatestAttempt.score, lang)}/{bnNum(myLatestAttempt.total, lang)}</b> · <Link to="/quiz/results" className="text-royal underline underline-offset-2">{t("আমার সব কুইজ রেজাল্ট", "All my quiz results")}</Link></p>}
           <Link to="/quiz" className="text-royal text-sm font-medium">{t("সব কুইজ দেখুন →", "View all quizzes →")}</Link>
         </Card></Reveal>
         <Reveal delay={0.1}><Card>
-          <h2 className="font-bold text-navy mb-3 flex items-center gap-2"><Trophy size={18} className="text-amber-500" /> {t("আজকের সেরা ৫", "Today's top 5")}</h2>
+          <h2 className="font-bold text-navy mb-3 flex items-center gap-2"><Trophy size={18} className="text-amber-500" /> {t("সেরা ৫", "Top 5")}</h2>
           {top.length ? top.map((r, i) => (
             <div key={r.student_id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>#{bnNum(i + 1, lang)} {r.name}</span><b>{bnNum(r.score, lang)} / {bnNum(r.total, lang)}</b></div>
           )) : <p className="text-sm text-slate-500">{t("এখনো কেউ পরীক্ষা দেয়নি।", "No attempts yet.")}</p>}
-          <Link to="/quiz/leaderboard" className="text-royal text-sm font-medium">{t("পূর্ণ র‍্যাংকিং দেখুন →", "Full ranking →")}</Link>
+          <Link to="/quiz/leaderboard" className="text-royal text-sm font-medium">{t("পূর্ণ লিডারবোর্ড দেখুন →", "Full leaderboard →")}</Link>
         </Card></Reveal>
       </div>
       {!studentOnly && <Reveal><Card>

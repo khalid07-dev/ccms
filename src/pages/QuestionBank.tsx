@@ -59,7 +59,7 @@ export default function QuestionBank() {
         <h2 className="font-bold">{editingId ? t("প্রশ্ন সম্পাদনা", "Edit question") : t("নতুন প্রশ্ন যোগ করুন", "Add a new question")}</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
-          <input className={inputCls} placeholder={t("ক্যাটাগরি (যেমন: general/daily/model)", "Category (e.g. general/daily/model)")} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+          <input className={inputCls} placeholder={t("ক্যাটাগরি (যেমন: general/weekly/model)", "Category (e.g. general/weekly/model)")} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
         </div>
         <input className={inputCls} placeholder={t("প্রশ্ন লিখুন *", "Write the question *")} value={form.question_text} onChange={(e) => setForm((f) => ({ ...f, question_text: e.target.value }))} required />
         {form.options.map((o, oi) => (

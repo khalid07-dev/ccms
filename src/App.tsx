@@ -65,7 +65,7 @@ export default function App() {
               <Route path="/quiz" element={<QuizList />} />
               <Route path="/quiz/new" element={<StaffOnly><QuizCreate /></StaffOnly>} />
               <Route path="/quiz/question-bank" element={<StaffOnly><QuestionBank /></StaffOnly>} />
-              <Route path="/quiz/results" element={<StaffOnly><QuizResults /></StaffOnly>} />
+              <Route path="/quiz/results" element={<QuizResults />} />
               <Route path="/quiz/leaderboard" element={<QuizLeaderboard />} />
               <Route path="/quiz/:id" element={<QuizTake />} />
               <Route path="/admins" element={<StaffOnly><Admins /></StaffOnly>} />

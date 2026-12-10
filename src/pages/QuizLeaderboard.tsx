@@ -4,7 +4,7 @@ import { Trophy, Medal } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, leaderboard } from "../lib/store";
-import { bnNum, todayISO } from "../lib/demo";
+import { bnNum } from "../lib/demo";
 import { Card, Empty } from "../components/ui";
 
 export default function QuizLeaderboard() {
@@ -12,17 +12,21 @@ export default function QuizLeaderboard() {
   const { t, lang } = useLang();
   const db = getDB();
   const [batchId, setBatchId] = useState("");
-  const [mode, setMode] = useState<"daily" | "overall">("daily");
-  const date = mode === "daily" ? todayISO() : "";
+  const [quizId, setQuizId] = useState("");
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
-  const rows = leaderboard(db, batchId, date);
+  // Leaderboard is a RANKING (total score across attempts) — different from
+  // the detailed per-quiz scores on the Quiz Results page.
+  const rows = leaderboard(db, batchId, "", quizId);
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("কুইজ র‍্যাংকিং", "Quiz ranking")}</h1>
+      <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("লিডারবোর্ড", "Leaderboard")}</h1>
+      <p className="text-sm text-slate-500">{t("সব কুইজের মোট নম্বরের ভিত্তিতে র‍্যাংকিং — বিস্তারিত নম্বর দেখতে কুইজ রেজাল্ট পেজে যান।", "Ranking by total score across quizzes — for detailed marks, see the Quiz Results page.")}</p>
       <div className="flex gap-2 flex-wrap">
-        <button onClick={() => setMode("daily")} className={`px-4 py-2 rounded-full text-sm ${mode === "daily" ? "bg-navy text-white" : "bg-white border"}`}>{t("আজকের", "Today")} ({todayISO()})</button>
-        <button onClick={() => setMode("overall")} className={`px-4 py-2 rounded-full text-sm ${mode === "overall" ? "bg-navy text-white" : "bg-white border"}`}>{t("সবসময়ের (মোট)", "Overall")}</button>
+        <select className="border rounded-full px-3 py-2 bg-white text-sm" value={quizId} onChange={(e) => setQuizId(e.target.value)}>
+          <option value="">{t("সব কুইজ (মোট)", "All quizzes (total)")}</option>
+          {db.quizzes.map((q) => <option key={q.id} value={q.id}>{q.title} ({q.date})</option>)}
+        </select>
         <select className="border rounded-full px-3 py-2 bg-white text-sm" value={batchId} onChange={(e) => setBatchId(e.target.value)}><option value="">{t("সব ব্যাচ", "All batches")}</option>{db.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
       </div>
       <Card>

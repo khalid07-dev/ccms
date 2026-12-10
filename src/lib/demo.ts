@@ -19,13 +19,13 @@ export interface ClassRoutine { id: string; course_id?: string; batch_id: string
 export interface Admission { id: string; application_no: string; student_name: string; father_name?: string; mother_name?: string; mobile: string; email?: string; class_level?: string; course_id?: string; course_mode?: string; status: "pending" | "approved" | "rejected"; created_at: string; }
 export interface RoutineItem { day: string; time: string; subject: string; batch: string; teacher: string; }
 export interface AttendanceRec { id: string; batch_id: string; date: string; student_id: string; status: "present" | "absent" | "late"; }
-export interface Exam { id: string; title: string; subject: string; batch_id: string; date: string; total_marks: number; }
+export interface Exam { id: string; title: string; subject: string; batch_id: string; date: string; total_marks: number; course_id?: string; mode?: "offline" | "online"; }
 export interface ExamResult { id: string; exam_id: string; student_id: string; marks: number; }
 export interface FeeStructure { id: string; course_id: string; amount: number; label: string; }
 export interface Payment { id: string; student_id: string; amount: number; method: "cash" | "bKash" | "Nagad" | "bank"; date: string; receipt_no: string; note?: string; transaction_id?: string; installment_no?: number; total_installments?: number; status?: "paid" | "partial" | "unpaid" | "overdue"; }
 export interface Expense { id: string; title: string; category: string; amount: number; date: string; method: string; note?: string; receipt_no?: string; }
 export interface Material { id: string; title: string; subject: string; type: string; url?: string; created_at: string; }
-export interface Notice { id: string; title: string; body: string; date: string; pinned?: boolean; }
+export interface Notice { id: string; title: string; body: string; date: string; pinned?: boolean; attachment_url?: string; attachment_name?: string; }
 export interface QuizQ { q: string; options: string[]; answer: number; marks: number; }
 export interface Quiz { id: string; title: string; subject: string; batch_id: string; date: string; time_limit_min: number; questions: QuizQ[]; description?: string; category?: string; start_at?: string; end_at?: string; attempt_limit?: number; negative_mark?: number; pass_mark?: number; is_active?: boolean; }
 export interface QuestionBankItem { id: string; subject: string; category: string; question_text: string; options: string[]; correct_index: number; marks: number; }
@@ -105,8 +105,8 @@ export const seedDB = (): DB => ({
     { id: "at4", batch_id: "b2", date: "2026-12-08", student_id: "s4", status: "absent" },
   ],
   exams: [
-    { id: "e1", title: "সাপ্তাহিক পরীক্ষা — পদার্থবিজ্ঞান", subject: "পদার্থবিজ্ঞান", batch_id: "b1", date: "2026-12-06", total_marks: 50 },
-    { id: "e2", title: "মাসিক পরীক্ষা — রসায়ন", subject: "রসায়ন", batch_id: "b2", date: "2026-12-05", total_marks: 100 },
+    { id: "e1", title: "সাপ্তাহিক পরীক্ষা — পদার্থবিজ্ঞান", subject: "পদার্থবিজ্ঞান", batch_id: "b1", course_id: "c1", mode: "offline", date: "2026-12-06", total_marks: 50 },
+    { id: "e2", title: "মাসিক পরীক্ষা — রসায়ন", subject: "রসায়ন", batch_id: "b2", course_id: "c2", mode: "offline", date: "2026-12-05", total_marks: 100 },
   ],
   examResults: [
     { id: "er1", exam_id: "e1", student_id: "s1", marks: 44 },
@@ -132,7 +132,7 @@ export const seedDB = (): DB => ({
   notices: [],
   quizzes: [
     {
-      id: "q1", title: "দৈনিক কুইজ — পদার্থবিজ্ঞান", subject: "পদার্থবিজ্ঞান", batch_id: "b1", date: todayISO(), time_limit_min: 10,
+      id: "q1", title: "কন্টেস্ট কুইজ — পদার্থবিজ্ঞান", subject: "পদার্থবিজ্ঞান", batch_id: "b1", date: todayISO(), time_limit_min: 10,
       questions: [
         { q: "আলোর বেগ কত?", options: ["৩×১০⁸ মি/সে", "৩×১০⁶ মি/সে", "১৫০০ মি/সে", "৩৪০ মি/সে"], answer: 0, marks: 1 },
         { q: "নিউটনের দ্বিতীয় সূত্র কোনটি?", options: ["F = ma", "E = mc²", "V = IR", "P = VI"], answer: 0, marks: 1 },
@@ -142,7 +142,7 @@ export const seedDB = (): DB => ({
       ],
     },
     {
-      id: "q2", title: "দৈনিক কুইজ — রসায়ন", subject: "রসায়ন", batch_id: "b2", date: todayISO(), time_limit_min: 10,
+      id: "q2", title: "কন্টেস্ট কুইজ — রসায়ন", subject: "রসায়ন", batch_id: "b2", date: todayISO(), time_limit_min: 10,
       questions: [
         { q: "পানির রাসায়নিক সংকেত কী?", options: ["CO₂", "H₂O", "O₂", "NaCl"], answer: 1, marks: 1 },
         { q: "পর্যায় সারণির প্রথম মৌল কোনটি?", options: ["হিলিয়াম", "অক্সিজেন", "হাইড্রোজেন", "কার্বন"], answer: 2, marks: 1 },

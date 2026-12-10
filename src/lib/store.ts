@@ -474,8 +474,8 @@ export function routineConflicts(routines: ClassRoutine[], candidate: ClassRouti
   return msgs;
 }
 
-export function leaderboard(db: DB, batchId = "", date = "") {
-  const list = db.attempts.filter((a) => (!batchId || a.batch_id === batchId) && (!date || a.date === date));
+export function leaderboard(db: DB, batchId = "", date = "", quizId = "") {
+  const list = db.attempts.filter((a) => (!batchId || a.batch_id === batchId) && (!date || a.date === date) && (!quizId || a.quiz_id === quizId));
   const byStudent = new Map<string, { name: string; score: number; correct: number; total: number; count: number; batch_id: string }>();
   for (const a of list) {
     const cur = byStudent.get(a.student_id) || { name: a.student_name, score: 0, correct: 0, total: 0, count: 0, batch_id: a.batch_id };
@@ -484,6 +484,58 @@ export function leaderboard(db: DB, batchId = "", date = "") {
   return [...byStudent.entries()].map(([id, v]) => ({ student_id: id, ...v })).sort((x, y) => y.score - x.score || y.correct - x.correct);
 }
 export function uid() { return "x" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ---- Contest Quiz scheduling (NOT daily) ------------------------------------
+// Quizzes are held 1-2 times a week on specific dates. A quiz's window is
+// its start_at/end_at (migration 010); when no window is set, the quiz
+// date (quiz_date) is the day it runs.
+//   live     — now is inside the window (or today, when no window is set)
+//   upcoming — the window starts in the future (or the date is after today)
+//   ended    — the window has passed (or the date is before today)
+export function quizStatus(q: Quiz, now = new Date()): "live" | "upcoming" | "ended" {
+  if (q.start_at || q.end_at) {
+    if (q.start_at && now < new Date(q.start_at)) return "upcoming";
+    if (q.end_at && now > new Date(q.end_at)) return "ended";
+    return "live";
+  }
+  const today = now.toISOString().slice(0, 10);
+  if (q.date > today) return "upcoming";
+  if (q.date < today) return "ended";
+  return "live";
+}
+
+/** When a quiz's window starts (start_at, otherwise the quiz date). */
+export function quizStartsAt(q: Quiz): number {
+  if (q.start_at) return new Date(q.start_at).getTime();
+  return new Date(`${q.date}T00:00:00`).getTime();
+}
+
+/** The next scheduled Contest Quiz: the soonest quiz whose window has not
+ *  ended yet (inactive quizzes are skipped). For students, pass the
+ *  eligibility inputs so only quizzes they can actually take are returned. */
+export function nextScheduledQuiz(
+  db: DB,
+  session: Session | null = null,
+  roles: string[] = [],
+  studentSession?: StudentSession | null
+): Quiz | null {
+  const now = Date.now();
+  const list = db.quizzes
+    .filter((q) => q.is_active !== false)
+    .filter((q) => {
+      if (q.end_at) return new Date(q.end_at).getTime() >= now;
+      return new Date(`${q.date}T23:59:59`).getTime() >= now;
+    })
+    .filter((q) => {
+      // Public / staff view: no eligibility filter. A logged-in student
+      // only sees a next quiz they are actually eligible for.
+      if (!session && !studentSession) return true;
+      if (roles.some((r) => ["super_admin", "admin", "teacher"].includes(r))) return true;
+      return quizEligibility(db, q, session, roles, studentSession).ok;
+    })
+    .sort((a, b) => quizStartsAt(a) - quizStartsAt(b));
+  return list[0] || null;
+}
 
 // ---- Student login (roll number + password, migration 021) -----------------
 // Students have NO Supabase Auth account (the app never uses a service_role
