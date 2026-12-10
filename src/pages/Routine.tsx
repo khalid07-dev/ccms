@@ -11,7 +11,9 @@ import {
   deleteClassRoutineFromSupabase,
   routineConflicts,
   findStudentByIdentity,
+  fetchMyAcademicData,
   type DB,
+  type MyAcademicData,
 } from "../lib/store";
 import type { ClassRoutine } from "../lib/demo";
 import { Badge, Card, Empty, inputCls, btnPrimary, btnGhost } from "../components/ui";
@@ -49,7 +51,7 @@ const emptyForm = {
 };
 
 export default function Routine() {
-  const { session, roles, loading, student } = useAuth();
+  const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [view, setView] = useState<"week" | "table">("week");
@@ -65,19 +67,64 @@ export default function Routine() {
     loadFromSupabase().then((d) => d && setDb({ ...d }));
   }, []);
 
+  // Roll-number student's own routines from migration 026 §3
+  // (get_my_academic_data): anon cannot read the routines table (008),
+  // so db.classRoutines is empty for a roll session and this page showed
+  // "কোনো রুটিন নেই" even when the student has classes. While loading
+  // or failed, show a loading/error state with retry — never an empty
+  // week. Staff and legacy-auth students keep the local path.
+  const [myAcademic, setMyAcademic] = useState<MyAcademicData | null>(null);
+  const [myAcademicState, setMyAcademicState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [academicRetry, setAcademicRetry] = useState(0);
+  useEffect(() => {
+    if (!isStudentSession || !student) { setMyAcademicState("idle"); return; }
+    let cancelled = false;
+    setMyAcademicState("loading");
+    fetchMyAcademicData(student.id).then((ac) => {
+      if (cancelled) return;
+      if (ac) { setMyAcademic(ac); setMyAcademicState("ready"); } else { setMyAcademic(null); setMyAcademicState("error"); }
+    });
+    return () => { cancelled = true; };
+  }, [isStudentSession, student?.id, academicRetry]);
+
   const staff = isStaffRole(roles);
+
+  // RPC name lookups: the 026 §3 rows carry batch / teacher / course
+  // names themselves, because anon cannot read the teachers table and
+  // the local lookups below would return "—" for a roll student.
+  const rpcBatchNames = useMemo(() => {
+    const m = new Map<string, string>();
+    (myAcademic?.routines || []).forEach((r) => m.set(r.batch_id, r.batch_name));
+    return m;
+  }, [myAcademic]);
+  const rpcCourseTitles = useMemo(() => {
+    const m = new Map<string, string>();
+    (myAcademic?.routines || []).forEach((r) => { if (r.course_id) m.set(r.course_id, r.course_title_bn); });
+    return m;
+  }, [myAcademic]);
+  const rpcTeacherByRoutine = useMemo(() => {
+    const m = new Map<string, string>();
+    (myAcademic?.routines || []).forEach((r) => { if (r.teacher_name) m.set(r.routine_id, r.teacher_name); });
+    return m;
+  }, [myAcademic]);
 
   // Logged-in student's batch: a roll-number session identifies the student
   // directly; otherwise match db.students by email, then fall back to the
   // student's first (active preferred) enrollment; then student.batch_id.
   // No match -> "" (all batches). Staff see all batches regardless.
+  // For a roll student the enrolments table is not readable, so the batch
+  // comes from the RPC routines instead (a single batch auto-filters).
   const myBatchId = useMemo(() => {
+    if (isStudentSession && myAcademicState === "ready" && myAcademic) {
+      const ids = [...new Set(myAcademic.routines.map((r) => r.batch_id))];
+      return ids.length === 1 ? ids[0] : "";
+    }
     const me = findStudentByIdentity(db, session, student);
     if (!me) return "";
     const ens = db.enrollments.filter((e) => e.student_id === me.id);
     const active = ens.find((e) => e.status === "active") || ens[0];
     return active?.batch_id || me.batch_id || "";
-  }, [db, session, student]);
+  }, [db, session, student, isStudentSession, myAcademicState, myAcademic]);
 
   // Default the batch filter to the student's own batch once it is known.
   // Runs only once so it never overrides a manual choice afterwards.
@@ -92,27 +139,61 @@ export default function Routine() {
   if (!session && !student) return <Navigate to="/login" replace />;
 
   const batchName = (id: string) => {
+    const fromRpc = rpcBatchNames.get(id);
+    if (fromRpc) return fromRpc;
     const b = db.batches.find((x) => x.id === id);
     return b ? `${b.code} · ${b.name}` : id;
   };
-  const teacherName = (id?: string) => {
+  const teacherName = (id?: string, routineId?: string) => {
+    if (routineId) {
+      const fromRpc = rpcTeacherByRoutine.get(routineId);
+      if (fromRpc) return fromRpc;
+    }
     if (!id) return "—";
     return db.teachers.find((x) => x.id === id)?.full_name ?? "—";
   };
   const courseTitle = (id?: string) => {
     if (!id) return "";
+    const fromRpc = rpcCourseTitles.get(id);
+    if (fromRpc) return fromRpc;
     const c = db.courses.find((x) => x.id === id);
     return c ? c.title_bn : "";
   };
 
+  // Routines to show: a roll student gets the RPC rows (published, own
+  // batches only) mapped to the local ClassRoutine shape; everyone else
+  // keeps the local list.
+  const displayRoutines: ClassRoutine[] = useMemo(() => {
+    if (isStudentSession && myAcademicState === "ready" && myAcademic) {
+      return myAcademic.routines.map((r) => ({
+        id: r.routine_id,
+        course_id: r.course_id || undefined,
+        batch_id: r.batch_id,
+        teacher_id: undefined,
+        subject: r.subject,
+        day_of_week: r.day_of_week,
+        start_time: r.start_time,
+        end_time: r.end_time || undefined,
+        room: r.room || undefined,
+        class_type: (r.class_type === "online" ? "online" : "offline") as "online" | "offline",
+        status: "published" as const,
+      }));
+    }
+    return db.classRoutines;
+  }, [isStudentSession, myAcademicState, myAcademic, db.classRoutines]);
+
   const visible = sortRoutines(
-    db.classRoutines.filter((r) => {
+    displayRoutines.filter((r) => {
       if (batchFilter && r.batch_id !== batchFilter) return false;
       // Non-staff see published routines only; staff also see draft/cancelled.
       if (!staff && r.status !== "published") return false;
       return true;
     })
   );
+
+  // Hide the week/table views for a roll student while the RPC is loading
+  // or has failed (a loading/error card is shown instead).
+  const academicViewsVisible = !isStudentSession || (myAcademicState !== "loading" && myAcademicState !== "error");
 
   const statusBadge = (s: ClassRoutine["status"]) =>
     s === "published" ? (
@@ -226,7 +307,7 @@ export default function Routine() {
         {timeRange(r)} · {batchName(r.batch_id)}
       </p>
       <p className="text-xs text-slate-500">
-        {teacherName(r.teacher_id)}
+        {teacherName(r.teacher_id, r.id)}
         {r.room ? ` · ${t("রুম", "Room")} ${r.room}` : ""} · {r.class_type === "online" ? t("অনলাইন", "Online") : t("অফলাইন", "Offline")}
       </p>
       {staff && (
@@ -284,8 +365,20 @@ export default function Routine() {
 
       {note && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{note}</p>}
 
+      {/* Roll student: never show an empty week/table while the RPC is
+          loading or has failed — the calendar below is hidden instead. */}
+      {isStudentSession && myAcademicState === "loading" && (
+        <Card><p className="text-sm text-slate-500">{t("আপনার রুটিন লোড হচ্ছে…", "Loading your routine…")}</p></Card>
+      )}
+      {isStudentSession && myAcademicState === "error" && (
+        <Card>
+          <p className="text-sm text-red-600">{t("আপনার রুটিন লোড হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।", "Your routine could not be loaded. Check your connection and try again.")}</p>
+          <button type="button" onClick={() => setAcademicRetry((n) => n + 1)} className="mt-3 bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("আবার চেষ্টা করুন", "Try again")}</button>
+        </Card>
+      )}
+
       {/* Weekly calendar view */}
-      {view === "week" && (
+      {view === "week" && academicViewsVisible && (
         <div className="overflow-x-auto">
           <div className="grid grid-cols-7 gap-2 min-w-[980px]">
             {DAYS.map((d) => {
@@ -306,7 +399,7 @@ export default function Routine() {
       )}
 
       {/* Table view */}
-      {view === "table" && (
+      {view === "table" && academicViewsVisible && (
         <Card className="!p-0 overflow-x-auto">
           {visible.length ? (
             <table className="w-full text-sm min-w-[760px]">
@@ -333,7 +426,7 @@ export default function Routine() {
                       {r.course_id && <span className="block text-xs text-slate-400">{courseTitle(r.course_id)}</span>}
                     </td>
                     <td className="px-4 py-3">{batchName(r.batch_id)}</td>
-                    <td className="px-4 py-3">{teacherName(r.teacher_id)}</td>
+                    <td className="px-4 py-3">{teacherName(r.teacher_id, r.id)}</td>
                     <td className="px-4 py-3">{r.room || "—"}</td>
                     <td className="px-4 py-3">{r.class_type === "online" ? t("অনলাইন", "Online") : t("অফলাইন", "Offline")}</td>
                     <td className="px-4 py-3">{statusBadge(r.status)}</td>

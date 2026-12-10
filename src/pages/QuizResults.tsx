@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, findStudentByIdentity, fetchMyQuizAttempts, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bnNum } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
@@ -28,6 +28,23 @@ export default function QuizResults() {
     if (!isConfigured || !supabase || (!session && !student)) return;
     let cancelled = false;
     (async () => {
+      // Roll-number student (no auth session): anon cannot read
+      // quiz_attempts at all — use the 026 RPC for their own attempts.
+      // If the RPC is unavailable (026 not run yet), fall through to the
+      // direct select below, which fails for anon and leaves the list.
+      if (student && !session) {
+        const mine = await fetchMyQuizAttempts(student.id);
+        if (!cancelled && mine) {
+          const serverAttempts = mine.map((a) => ({
+            id: `qa-${a.quiz_id}-${a.submitted_at}`, quiz_id: a.quiz_id, student_id: student.id,
+            student_name: student.full_name, batch_id: student.batch_id || "",
+            date: a.submitted_at.slice(0, 10),
+            score: a.score, total: a.total_marks, correct: a.correct_count, total_q: a.total_questions,
+          }));
+          setDb((prev) => ({ ...prev, attempts: serverAttempts })); setSbLoaded(true);
+          return;
+        }
+      }
       let q = supabase.from("quiz_attempts").select("*").order("submitted_at", { ascending: false }).limit(500);
       if (student && !session) q = q.eq("student_id", student.id);
       const { data, error } = await q;

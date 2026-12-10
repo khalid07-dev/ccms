@@ -763,6 +763,168 @@ export async function validateStudentSession(studentId: string): Promise<boolean
   } catch { return null; }
 }
 
+// ---- Student self-service data (migration 026) ---------------------------
+// Roll-number students read Supabase as ANON, and anon has no SELECT on
+// students / student_enrollments / fee_structures / payments / exams /
+// exam_results / attendance (018), while routines is authenticated-only
+// (008), so the student dashboard/profile computed fees, batches, results,
+// attendance and routines from the local DB —
+// which is empty for an anon roll session — and showed ৳০ / "কোনো কোর্সে
+// ভর্তি নেই" for a student the admin view shows enrolled with মোট ফি
+// ৳৬,০০০. get_my_student_data / get_my_quiz_attempts /
+// get_my_academic_data are SECURITY DEFINER
+// RPCs that return ONLY the requested student's own data. These fetchers
+// return null whenever the RPC is unavailable (026 not run yet / offline /
+// student not found): callers must show a loading/error state in that case
+// and NEVER silently render ৳০ or "no enrolment" from an empty local DB,
+// and never fall back to demo data for a real student.
+
+export interface MyEnrollment {
+  batch_id: string; batch_code: string; batch_name: string;
+  course_id: string; course_title_bn: string; course_title_en: string;
+  status: string; enrolled_at: string; course_fee: number; admission_fee: number;
+}
+
+export interface MyPayment {
+  receipt_no: string; amount: number; method: string; paid_at: string; status: string;
+}
+
+export interface MyStudentData {
+  student: { id: string; full_name: string; student_id: string; registration_no: string; status: string };
+  enrollments: MyEnrollment[];
+  total_fee: number; total_paid: number; total_due: number;
+  payments: MyPayment[];
+}
+
+export interface MyQuizAttempt {
+  quiz_id: string; quiz_title: string; score: number; total_marks: number;
+  correct_count: number; total_questions: number; submitted_at: string;
+}
+
+export interface MyExamResult {
+  result_id: string; exam_id: string; exam_title: string; exam_subject: string;
+  exam_date: string; total_marks: number; course_title_bn: string; course_title_en: string;
+  marks: number;
+}
+
+export interface MyAttendanceRow {
+  id: string; batch_id: string; batch_code: string; batch_name: string;
+  att_date: string; status: "present" | "absent" | "late";
+}
+
+export interface MyAttendanceSummary { total: number; present: number; absent: number; late: number; }
+
+export interface MyRoutine {
+  routine_id: string; batch_id: string; batch_code: string; batch_name: string;
+  course_id: string; course_title_bn: string; course_title_en: string;
+  day_of_week: string; start_time: string; end_time: string; subject: string;
+  teacher_name: string; room: string; class_type: string;
+}
+
+export interface MyAcademicData {
+  exam_results: MyExamResult[];
+  attendance: MyAttendanceRow[];
+  attendance_summary: MyAttendanceSummary;
+  routines: MyRoutine[];
+}
+
+export async function fetchMyStudentData(studentId: string): Promise<MyStudentData | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("get_my_student_data", { p_student_id: studentId });
+    if (error || !data) return null;
+    const r: any = data;
+    if (!r || r.ok !== true) return null;
+    return {
+      student: {
+        id: String(r.student?.id || studentId),
+        full_name: String(r.student?.full_name || ""),
+        student_id: String(r.student?.student_id || ""),
+        registration_no: String(r.student?.registration_no || ""),
+        status: String(r.student?.status || "active"),
+      },
+      enrollments: Array.isArray(r.enrollments) ? r.enrollments.map((e: any) => ({
+        batch_id: String(e.batch_id || ""), batch_code: String(e.batch_code || ""), batch_name: String(e.batch_name || ""),
+        course_id: String(e.course_id || ""), course_title_bn: String(e.course_title_bn || ""), course_title_en: String(e.course_title_en || ""),
+        status: String(e.status || "active"), enrolled_at: String(e.enrolled_at || ""),
+        course_fee: Number(e.course_fee ?? 0), admission_fee: Number(e.admission_fee ?? 0),
+      })) : [],
+      total_fee: Number(r.total_fee ?? 0),
+      total_paid: Number(r.total_paid ?? 0),
+      total_due: Number(r.total_due ?? 0),
+      payments: Array.isArray(r.payments) ? r.payments.map((p: any) => ({
+        receipt_no: String(p.receipt_no || ""), amount: Number(p.amount ?? 0),
+        method: String(p.method || "cash"), paid_at: String(p.paid_at || ""),
+        status: String(p.status || "paid"),
+      })) : [],
+    };
+  } catch { return null; }
+}
+
+export async function fetchMyQuizAttempts(studentId: string): Promise<MyQuizAttempt[] | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("get_my_quiz_attempts", { p_student_id: studentId });
+    if (error || !data) return null;
+    const r: any = data;
+    if (!r || r.ok !== true || !Array.isArray(r.attempts)) return null;
+    return r.attempts.map((a: any) => ({
+      quiz_id: String(a.quiz_id || ""), quiz_title: String(a.quiz_title || ""),
+      score: Number(a.score ?? 0), total_marks: Number(a.total_marks ?? 0),
+      correct_count: Number(a.correct_count ?? 0), total_questions: Number(a.total_questions ?? 0),
+      submitted_at: String(a.submitted_at || ""),
+    }));
+  } catch { return null; }
+}
+
+/** Student's own exam results, attendance and class routines (migration 026
+ *  §3). Same anon-read root cause as the fee RPCs: exams / exam_results /
+ *  attendance are not anon-readable (018) and routines is authenticated-only
+ *  (008), so the dashboard "recent results", the profile attendance/results
+ *  sections and the routine page were empty for a roll student. Returns null
+ *  when the RPC is unavailable — callers must show a loading/error state,
+ *  never silently render "no results" / "no classes", and never fall back
+ *  to demo data for a real student. */
+export async function fetchMyAcademicData(studentId: string): Promise<MyAcademicData | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("get_my_academic_data", { p_student_id: studentId });
+    if (error || !data) return null;
+    const r: any = data;
+    if (!r || r.ok !== true) return null;
+    const summary = r.attendance_summary || {};
+    return {
+      exam_results: Array.isArray(r.exam_results) ? r.exam_results.map((x: any) => ({
+        result_id: String(x.result_id || ""), exam_id: String(x.exam_id || ""),
+        exam_title: String(x.exam_title || ""), exam_subject: String(x.exam_subject || ""),
+        exam_date: String(x.exam_date || "").slice(0, 10), total_marks: Number(x.total_marks ?? 0),
+        course_title_bn: String(x.course_title_bn || ""), course_title_en: String(x.course_title_en || ""),
+        marks: Number(x.marks ?? 0),
+      })) : [],
+      attendance: Array.isArray(r.attendance) ? r.attendance.map((a: any) => ({
+        id: String(a.id || ""), batch_id: String(a.batch_id || ""),
+        batch_code: String(a.batch_code || ""), batch_name: String(a.batch_name || ""),
+        att_date: String(a.att_date || "").slice(0, 10),
+        status: (a.status === "absent" || a.status === "late" ? a.status : "present") as "present" | "absent" | "late",
+      })) : [],
+      attendance_summary: {
+        total: Number(summary.total ?? 0), present: Number(summary.present ?? 0),
+        absent: Number(summary.absent ?? 0), late: Number(summary.late ?? 0),
+      },
+      routines: Array.isArray(r.routines) ? r.routines.map((x: any) => ({
+        routine_id: String(x.routine_id || ""), batch_id: String(x.batch_id || ""),
+        batch_code: String(x.batch_code || ""), batch_name: String(x.batch_name || ""),
+        course_id: String(x.course_id || ""),
+        course_title_bn: String(x.course_title_bn || ""), course_title_en: String(x.course_title_en || ""),
+        day_of_week: String(x.day_of_week || ""),
+        start_time: String(x.start_time || "").slice(0, 5), end_time: String(x.end_time || "").slice(0, 5),
+        subject: String(x.subject || ""), teacher_name: String(x.teacher_name || ""),
+        room: String(x.room || ""), class_type: String(x.class_type || "offline"),
+      })) : [],
+    };
+  } catch { return null; }
+}
+
 export function saveStudentSession(s: StudentSession | null) {
   try {
     if (s) localStorage.setItem(STUDENT_KEY, JSON.stringify(s));

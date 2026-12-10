@@ -3,8 +3,9 @@ import { Navigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, type DB } from "../lib/store";
-import { bdt, bnNum, type Student } from "../lib/demo";
+import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
+import { supabase, isConfigured } from "../lib/supabase";
+import { bdt, bnNum, type Student, type Batch, type Course, type Payment, type AttendanceRec } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
 
 const PAGE_SIZE = 10;
@@ -93,6 +94,37 @@ export default function Students() {
     return findStudentByIdentity(db, session, student);
   }, [studentOnly, db, session, student]);
 
+  // Roll-number student's own data from migration 026 (server-side: anon
+  // cannot read enrolments / fee_structures / payments / quiz_attempts).
+  // While loading, or when the RPC fails, the profile must NOT show ৳০ /
+  // "কোর্স নির্ধারিত হয়নি" from the empty local DB — it shows a loading /
+  // error state with a retry button instead.
+  const [myData, setMyData] = useState<MyStudentData | null>(null);
+  const [myDataState, setMyDataState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [myAttempts, setMyAttempts] = useState<MyQuizAttempt[] | null>(null);
+  // Roll-number student's own exam results / attendance / routines from
+  // migration 026 §3 (get_my_academic_data). Same rule as myData: while
+  // loading or failed, the profile must show a loading/error state with a
+  // retry button — never an empty "no records" from the local DB.
+  const [myAcademic, setMyAcademic] = useState<MyAcademicData | null>(null);
+  const [myAcademicState, setMyAcademicState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [selfRetry, setSelfRetry] = useState(0);
+  useEffect(() => {
+    if (!studentOnly || !student || !isConfigured || !supabase) { setMyDataState("idle"); setMyAcademicState("idle"); return; }
+    let cancelled = false;
+    setMyDataState("loading");
+    setMyAcademicState("loading");
+    (async () => {
+      const [d, a, ac] = await Promise.all([fetchMyStudentData(student.id), fetchMyQuizAttempts(student.id), fetchMyAcademicData(student.id)]);
+      if (cancelled) return;
+      if (d) { setMyData(d); setMyDataState("ready"); } else { setMyData(null); setMyDataState("error"); }
+      setMyAttempts(a);
+      if (ac) { setMyAcademic(ac); setMyAcademicState("ready"); } else { setMyAcademic(null); setMyAcademicState("error"); }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studentOnly, student?.id, selfRetry]);
+
   const years = useMemo(() => {
     const set = new Set<string>();
     (db.academicYears || []).forEach((y) => set.add(y.name));
@@ -177,17 +209,67 @@ export default function Students() {
   if (id || studentOnly) {
     const s = studentOnly ? ownStudent : db.students.find((x) => x.id === id);
     if (!s) return <p>{t("শিক্ষার্থী পাওয়া যায়নি।", "Student not found.")}</p>;
-    const { batch, course } = courseOf(db, s);
+    // Roll-number student: course/batch/fees/payments/quiz attempts come
+    // from the 026 RPC (anon cannot read those tables); staff keep the
+    // local path. While the RPC is loading or has failed, the cards below
+    // show a loading/error state — never ৳০ / "কোর্স নির্ধারিত হয়নি"
+    // from the empty local DB.
+    const selfReady = studentOnly && myDataState === "ready" && !!myData;
+    const selfState: "local" | "loading" | "ready" | "error" = !studentOnly || !isConfigured ? "local" : myDataState === "idle" ? "loading" : myDataState;
+    // Roll-number student: exam results / attendance / routines come from
+    // the 026 §3 RPC (anon cannot read those tables); staff and
+    // legacy-auth students keep the local path.
+    const academicReady = studentOnly && myAcademicState === "ready" && !!myAcademic;
+    const academicState: "local" | "loading" | "ready" | "error" = !studentOnly || !isConfigured ? "local" : myAcademicState === "idle" ? "loading" : myAcademicState;
+    const rpcPrimary = selfReady ? myData!.enrollments[0] : undefined;
+    const { batch, course }: { batch?: Batch; course?: Course } = selfReady
+      ? {
+          batch: db.batches.find((b) => b.id === rpcPrimary?.batch_id)
+            ?? (rpcPrimary ? { id: rpcPrimary.batch_id, course_id: rpcPrimary.course_id, code: rpcPrimary.batch_code, name: rpcPrimary.batch_name, status: "active", capacity: 0 } : undefined),
+          course: db.courses.find((c) => c.id === rpcPrimary?.course_id)
+            ?? (rpcPrimary ? { id: rpcPrimary.course_id, slug: "", title_bn: rpcPrimary.course_title_bn, title_en: rpcPrimary.course_title_en, category: "", fee: rpcPrimary.course_fee, total_classes: 0, total_exams: 0, mode: "both", is_published: true } : undefined),
+        }
+      : courseOf(db, s);
     const admission = db.admissions.find((a) => a.id === s.admission_id) || db.admissions.find((a) => a.mobile === s.mobile);
-    const myPayments = db.payments.filter((p) => p.student_id === s.id);
+    const myPayments: Payment[] = selfReady
+      ? myData!.payments.map((p) => ({ id: `pay-${p.receipt_no}`, student_id: s.id, amount: p.amount, method: p.method as Payment["method"], date: p.paid_at.slice(0, 10), receipt_no: p.receipt_no, status: p.status as Payment["status"] }))
+      : db.payments.filter((p) => p.student_id === s.id);
     const paid = myPayments.reduce((a, p) => a + p.amount, 0);
-    const feeDue = (db.fees || []).filter((f) => f.course_id === course?.id).reduce((a, f) => a + f.amount, 0)
-      || (course ? (course.discounted_fee ?? course.fee) : 0);
-    const att = db.attendance.filter((a) => a.student_id === s.id);
+    const feeDue = selfReady
+      ? myData!.total_fee
+      : (db.fees || []).filter((f) => f.course_id === course?.id).reduce((a, f) => a + f.amount, 0)
+        || (course ? (course.discounted_fee ?? course.fee) : 0);
+    const att: AttendanceRec[] = academicReady
+      ? myAcademic!.attendance.map((a) => ({ id: a.id, batch_id: a.batch_id, date: a.att_date, student_id: s.id, status: a.status }))
+      : db.attendance.filter((a) => a.student_id === s.id);
     const present = att.filter((a) => a.status !== "absent").length;
     const attPct = att.length ? Math.round((present / att.length) * 100) : 0;
-    const results = db.examResults.filter((r) => r.student_id === s.id);
-    const attempts = db.attempts.filter((a) => a.student_id === s.id);
+    // Unified display rows for exam results: RPC rows carry the exam
+    // title / total / course name themselves (anon cannot read exams);
+    // the local path resolves them from db.exams as before.
+    const resultRows: { key: string; label: string; courseName: string }[] = academicReady
+      ? myAcademic!.exam_results.map((x) => ({
+          key: x.result_id,
+          label: `${x.exam_title} — ${x.marks}/${x.total_marks}`,
+          courseName: (lang === "bn" ? x.course_title_bn : x.course_title_en) || t("কোর্স নির্ধারিত হয়নি", "No course assigned"),
+        }))
+      : (() => {
+          const courseOf = (examId: string) => {
+            const e = db.exams.find((x) => x.id === examId);
+            if (!e) return t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+            if (e.course_id) { const c = db.courses.find((x) => x.id === e.course_id); if (c) return lang === "bn" ? c.title_bn : c.title_en; }
+            const b = db.batches.find((x) => x.id === e.batch_id);
+            const c = b ? db.courses.find((x) => x.id === b.course_id) : undefined;
+            return c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned");
+          };
+          return db.examResults.filter((r) => r.student_id === s.id).map((r) => {
+            const e = db.exams.find((x) => x.id === r.exam_id);
+            return { key: r.id, label: `${e?.title || ""} — ${r.marks}/${e?.total_marks ?? ""}`, courseName: courseOf(r.exam_id) };
+          });
+        })();
+    const attempts = selfReady && myAttempts
+      ? myAttempts.map((a) => ({ id: `qa-${a.quiz_id}-${a.submitted_at}`, quiz_id: a.quiz_id, student_id: s.id, student_name: s.full_name, batch_id: "", date: a.submitted_at.slice(0, 10), score: a.score, total: a.total_marks, correct: a.correct_count, total_q: a.total_questions }))
+      : db.attempts.filter((a) => a.student_id === s.id);
     const yearName = (db.academicYears || []).find((y) => y.id === s.academic_year_id)?.name;
     return (
       <div className="space-y-5">
@@ -214,45 +296,77 @@ export default function Students() {
               </div>
             ) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ভর্তি আবেদন পাওয়া যায়নি।", "No admission application found.")}</p>}
             <h3 className="font-bold mt-5">{t("কোর্স ও ব্যাচ", "Course & batch")}</h3>
-            <p className="text-sm mt-2">{course ? (lang === "bn" ? course.title_bn : course.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned")} · {batch?.name || "—"}{batch?.code ? ` (${batch.code})` : ""}</p>
-            {(db.enrollments || []).filter((e) => e.student_id === s.id).map((e) => (
-              <p key={e.id} className="text-sm text-slate-500">{t("ভর্তি:", "Enrolled:")} {e.enrolled_at?.slice(0, 10)} · {e.status}</p>
-            ))}
+            {selfState === "loading" ? (
+              <p className="text-sm text-slate-500 mt-2">{t("কোর্সের তথ্য লোড হচ্ছে…", "Loading course info…")}</p>
+            ) : selfState === "error" ? (
+              <>
+                <p className="text-sm text-red-600 mt-2">{t("কোর্স ও ফির তথ্য লোড হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।", "Course and fee info could not be loaded. Check your connection and try again.")}</p>
+                <button type="button" onClick={() => setSelfRetry((n) => n + 1)} className="mt-2 bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("আবার চেষ্টা করুন", "Try again")}</button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm mt-2">{course ? (lang === "bn" ? course.title_bn : course.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned")} · {batch?.name || "—"}{batch?.code ? ` (${batch.code})` : ""}</p>
+                {selfReady ? myData!.enrollments.map((e) => (
+                  <p key={e.batch_id} className="text-sm text-slate-500">{t("ভর্তি:", "Enrolled:")} {e.enrolled_at.slice(0, 10)} · {e.batch_name} · {e.status}</p>
+                )) : (db.enrollments || []).filter((e) => e.student_id === s.id).map((e) => (
+                  <p key={e.id} className="text-sm text-slate-500">{t("ভর্তি:", "Enrolled:")} {e.enrolled_at?.slice(0, 10)} · {e.status}</p>
+                ))}
+              </>
+            )}
           </Card>
           <Card>
             <h3 className="font-bold">{t("ফি", "Fees")}</h3>
-            <p className="mt-2 text-sm">{t("মোট ফি:", "Total fee:")} <b>{bdt(feeDue, lang)}</b> · {t("মোট পরিশোধ:", "Total paid:")} <b>{bdt(paid, lang)}</b> · {t("বাকি:", "Due:")} <b className={feeDue - paid > 0 ? "text-red-600" : "text-emerald-700"}>{bdt(Math.max(0, feeDue - paid), lang)}</b></p>
-            {myPayments.length ? myPayments.map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}</p>) : <p className="text-sm text-slate-500 mt-2">{t("কোনো পেমেন্ট নেই।", "No payments yet.")}</p>}
+            {selfState === "loading" ? (
+              <p className="mt-2 text-sm text-slate-500">{t("ফির তথ্য লোড হচ্ছে…", "Loading fee info…")}</p>
+            ) : selfState === "error" ? (
+              <>
+                <p className="mt-2 text-sm text-red-600">{t("ফির তথ্য লোড হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।", "Fee info could not be loaded. Check your connection and try again.")}</p>
+                <button type="button" onClick={() => setSelfRetry((n) => n + 1)} className="mt-2 bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("আবার চেষ্টা করুন", "Try again")}</button>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-sm">{t("মোট ফি:", "Total fee:")} <b>{bdt(feeDue, lang)}</b> · {t("মোট পরিশোধ:", "Total paid:")} <b>{bdt(paid, lang)}</b> · {t("বাকি:", "Due:")} <b className={feeDue - paid > 0 ? "text-red-600" : "text-emerald-700"}>{bdt(Math.max(0, feeDue - paid), lang)}</b></p>
+                {myPayments.length ? myPayments.map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}</p>) : <p className="text-sm text-slate-500 mt-2">{t("কোনো পেমেন্ট নেই।", "No payments yet.")}</p>}
+              </>
+            )}
           </Card>
           <Card>
             <h3 className="font-bold">{t("উপস্থিতি", "Attendance")}</h3>
-            <p className="mt-2 text-sm">{att.length ? `${present}/${att.length} ${t("দিন উপস্থিত", "days present")} (${bnNum(attPct, lang)}%)` : t("কোনো রেকর্ড নেই।", "No records.")}</p>
-            {att.length ? <div className="mt-2 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald" style={{ width: `${attPct}%` }} /></div> : null}
-            {att.slice(0, 10).map((a) => <p key={a.id} className="text-sm text-slate-500 mt-1">{a.date} — {a.status === "present" ? t("উপস্থিত", "Present") : a.status === "absent" ? t("অনুপস্থিত", "Absent") : t("দেরি", "Late")}</p>)}
+            {studentOnly && academicState === "loading" ? (
+              <p className="mt-2 text-sm text-slate-500">{t("উপস্থিতি লোড হচ্ছে…", "Loading attendance…")}</p>
+            ) : studentOnly && academicState === "error" ? (
+              <>
+                <p className="mt-2 text-sm text-red-600">{t("উপস্থিতি লোড হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।", "Attendance could not be loaded. Check your connection and try again.")}</p>
+                <button type="button" onClick={() => setSelfRetry((n) => n + 1)} className="mt-2 bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("আবার চেষ্টা করুন", "Try again")}</button>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-sm">{att.length ? `${present}/${att.length} ${t("দিন উপস্থিত", "days present")} (${bnNum(attPct, lang)}%)` : t("কোনো রেকর্ড নেই।", "No records.")}</p>
+                {att.length ? <div className="mt-2 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald" style={{ width: `${attPct}%` }} /></div> : null}
+                {att.slice(0, 10).map((a) => <p key={a.id} className="text-sm text-slate-500 mt-1">{a.date} — {a.status === "present" ? t("উপস্থিত", "Present") : a.status === "absent" ? t("অনুপস্থিত", "Absent") : t("দেরি", "Late")}</p>)}
+              </>
+            )}
           </Card>
           <Card>
             <h3 className="font-bold">{t("পরীক্ষার ফল", "Exam results")}</h3>
-            {results.length ? (() => {
-              const courseOf = (examId: string) => {
-                const e = db.exams.find((x) => x.id === examId);
-                if (!e) return t("কোর্স নির্ধারিত হয়নি", "No course assigned");
-                if (e.course_id) { const c = db.courses.find((x) => x.id === e.course_id); if (c) return lang === "bn" ? c.title_bn : c.title_en; }
-                const b = db.batches.find((x) => x.id === e.batch_id);
-                const c = b ? db.courses.find((x) => x.id === b.course_id) : undefined;
-                return c ? (lang === "bn" ? c.title_bn : c.title_en) : t("কোর্স নির্ধারিত হয়নি", "No course assigned");
-              };
-              const groups = new Map<string, { marks: string; key: string }[]>();
-              results.forEach((r) => {
-                const e = db.exams.find((x) => x.id === r.exam_id);
-                const name = courseOf(r.exam_id);
-                const list = groups.get(name) || [];
-                list.push({ marks: `${e?.title || ""} — ${r.marks}/${e?.total_marks ?? ""}`, key: r.id });
-                groups.set(name, list);
+            {studentOnly && academicState === "loading" ? (
+              <p className="text-sm text-slate-500 mt-2">{t("ফলাফল লোড হচ্ছে…", "Loading results…")}</p>
+            ) : studentOnly && academicState === "error" ? (
+              <>
+                <p className="text-sm text-red-600 mt-2">{t("ফলাফল লোড হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।", "Results could not be loaded. Check your connection and try again.")}</p>
+                <button type="button" onClick={() => setSelfRetry((n) => n + 1)} className="mt-2 bg-navy text-white px-4 py-2 rounded-lg text-sm">{t("আবার চেষ্টা করুন", "Try again")}</button>
+              </>
+            ) : resultRows.length ? (() => {
+              const groups = new Map<string, { key: string; label: string }[]>();
+              resultRows.forEach((row) => {
+                const list = groups.get(row.courseName) || [];
+                list.push({ key: row.key, label: row.label });
+                groups.set(row.courseName, list);
               });
               return [...groups.entries()].map(([name, rows]) => (
                 <div key={name} className="mt-3 first:mt-2">
                   <p className="text-xs font-bold text-royal uppercase tracking-wide">{name}</p>
-                  {rows.map((row) => <p key={row.key} className="text-sm mt-1"><b>{row.marks}</b></p>)}
+                  {rows.map((row) => <p key={row.key} className="text-sm mt-1"><b>{row.label}</b></p>)}
                 </div>
               ));
             })() : <p className="text-sm text-slate-500 mt-2">{t("কোনো ফল নেই।", "No results.")}</p>}
