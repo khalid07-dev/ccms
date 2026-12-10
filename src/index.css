@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @theme {
-  --font-sans: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  /* Body/UI: Noto Sans Bengali — clean, official, highly readable for study content.
+     Headings: Noto Serif Bengali — formal, eye-catching, scholarly look. */
+  --font-sans: "Noto Sans Bengali", "Hind Siliguri", system-ui, sans-serif;
+  --font-display: "Noto Serif Bengali", "Noto Sans Bengali", Georgia, serif;
   --color-navy: #0b1f3a;
   --color-royal: #1d4ed8;
   --color-emerald: #059669;
@@ -9,6 +12,9 @@
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { @apply font-sans text-slate-800 bg-white; }
+/* All headings (page titles, section titles, course titles, quiz titles &
+   quiz questions) render in the serif display font. */
+h1, h2, h3 { font-family: var(--font-display); }
 ::selection { background: #1d4ed8; color: #fff; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
