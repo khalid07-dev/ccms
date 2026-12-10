@@ -47,7 +47,7 @@ create or replace function public.student_login(p_roll text, p_password text)
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_roll text := upper(trim(coalesce(p_roll, '')));
@@ -103,7 +103,7 @@ create or replace function public.student_change_password(p_student_id uuid, p_o
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_hash text;
@@ -139,7 +139,7 @@ create or replace function public.set_student_password(p_student_id uuid, p_pass
 returns boolean
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 begin
   if not public.is_staff() then
@@ -169,7 +169,7 @@ create or replace function public.submit_quiz_attempt_student(p_quiz_id uuid, p_
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_quiz record;
