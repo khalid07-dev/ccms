@@ -10,15 +10,16 @@ type Lang = "bn" | "en";
 const SLIDES = ["/images/slider-1.webp", "/images/slider-2.webp", "/images/slider-3.webp", "/images/slider-4.webp"];
 
 // Services exactly as published on contestcoaching.com (no descriptions there).
-const SERVICES: [string, string, any][] = [
-  ["বিশেষজ্ঞ শিক্ষক", "Expert Teachers", Users],
-  ["আদর্শ আবাসন", "Ideal Home", HomeIcon],
-  ["পরীক্ষার প্রস্তুতি", "Exam Preparation", ClipboardCheck],
-  ["অটো এসএমএস রেজাল্ট", "Auto SMS Result", MessageSquareText],
-  ["অনলাইন পোর্টাল সেবা", "Online Portal Services", Globe],
-  ["প্র্যাকটিস বই", "Practise Books", BookOpen],
-  ["পাবলিক প্রশ্নোত্তর সেবা", "Public Q&A Service", MessagesSquare],
-  ["বিশ্ববিদ্যালয় ভর্তি", "University Admission", GraduationCap],
+// 4th item: the gradient used for the service's icon tile.
+const SERVICES: [string, string, any, string][] = [
+  ["বিশেষজ্ঞ শিক্ষক", "Expert Teachers", Users, "from-royal to-blue-500"],
+  ["আদর্শ আবাসন", "Ideal Home", HomeIcon, "from-emerald-500 to-teal-500"],
+  ["পরীক্ষার প্রস্তুতি", "Exam Preparation", ClipboardCheck, "from-amber-500 to-orange-500"],
+  ["অটো এসএমএস রেজাল্ট", "Auto SMS Result", MessageSquareText, "from-rose-500 to-pink-500"],
+  ["অনলাইন পোর্টাল সেবা", "Online Portal Services", Globe, "from-violet-500 to-purple-500"],
+  ["প্র্যাকটিস বই", "Practise Books", BookOpen, "from-cyan-500 to-sky-500"],
+  ["পাবলিক প্রশ্নোত্তর সেবা", "Public Q&A Service", MessagesSquare, "from-indigo-500 to-blue-600"],
+  ["বিশ্ববিদ্যালয় ভর্তি", "University Admission", GraduationCap, "from-red-500 to-rose-500"],
 ];
 
 // "At a Glance" stats exactly as published on contestcoaching.com.
@@ -38,12 +39,12 @@ const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-B
 // labelled নমুনা. The owner must replace them with real successful
 // students (via CMS Testimonials) — never present samples as real people.
 const SUCCESS_SAMPLES = [
-  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
-  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
-  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
-  { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
-  { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
-  { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
+  { name: ["রাহাত হোসেন", "Rahat Hossain"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "র", color: "bg-royal", photo: "/images/students/student-1.webp", quote: ["কনটেস্টের নিয়মিত পরীক্ষা আর শিক্ষকদের গাইডলাইন ছাড়া ভর্তি পরীক্ষায় এত ভালো করা সম্ভব হতো না।", "The regular exams and teachers' guidance at Contest made my admission success possible."] },
+  { name: ["তানিয়া আহমেদ", "Tania Ahmed"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ত", color: "bg-emerald", photo: "/images/students/student-2.webp", quote: ["প্রতিদিনের কুইজ আর মডেল টেস্টে নিজের দুর্বলতা বুঝতে পেরেছি, সেখানেই বেশি সময় দিয়েছি।", "Daily quizzes and model tests showed me my weak areas, so I could focus exactly there."] },
+  { name: ["সাকিব হাসান", "Sakib Hasan"], uni: ["চট্টগ্রাম বিশ্ববিদ্যালয়", "University of Chittagong"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "স", color: "bg-amber-500", photo: "/images/students/student-3.webp", quote: ["ক্লাসের নোট, প্র্যাকটিস বই আর পরীক্ষার সিরিজ — সবকিছু এক জায়গায় পেয়ে প্রস্তুতিটা অনেক সহজ হয়েছিল।", "Class notes, practice books and the exam series — having everything in one place made preparation much easier."] },
+  { name: ["নুসরাত জাহান", "Nusrat Jahan"], uni: ["জাহাঙ্গীরনগর বিশ্ববিদ্যালয়", "Jahangirnagar University"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ন", color: "bg-rose-500", photo: "/images/students/student-4.webp", quote: ["মডেল টেস্টের রেজাল্ট দেখে দেখে নিজের অগ্রগতি বুঝতাম, আর শিক্ষকরা প্রতিটা ভুল ধরে ধরে শুধরে দিতেন।", "Model test results showed my progress, and the teachers corrected every mistake one by one."] },
+  { name: ["আরিফুল ইসলাম", "Ariful Islam"], uni: ["ঢাকা বিশ্ববিদ্যালয়", "University of Dhaka"], year: ["২০২৪ ব্যাচ", "Batch 2024"], init: "আ", color: "bg-cyan-600", photo: "/images/students/student-5.webp", quote: ["ভর্তি পরীক্ষার চাপের মধ্যে কনটেস্টের রুটিন আর নিয়মিত ক্লাস আমাকে ট্র্যাকে রেখেছিল।", "Contest's routine and regular classes kept me on track under admission pressure."] },
+  { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", photo: "/images/students/student-6.webp", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
 ];
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
 
@@ -305,8 +306,10 @@ export default function Home() {
       {/* সফল যারা — real CMS testimonials when published, otherwise SAMPLE */}
       <section className="py-20 bg-white">
         <div className="max-w-6xl mx-auto px-4">
-          <h2 className="text-3xl font-bold text-navy">{t("সফল যারা", "Our Successful Students")}</h2>
-          <p className="mt-3 text-slate-600 max-w-2xl">{publishedTestimonials.length > 0 ? t("আমাদের সফল শিক্ষার্থীদের কথা শুনুন।", "Hear from our successful students.") : t("নিচের মতামতগুলো নমুনা; আসল সফল শিক্ষার্থীদের নাম, ছবি ও মতামত অ্যাডমিন প্যানেল থেকে যুক্ত করতে হবে।", "The opinions below are samples; the real successful students' names, photos and opinions must be added from the admin panel.")}</p>
+          <h2 className="text-3xl font-bold text-navy text-center">{t("সফল যারা", "Our Successful Students")}</h2>
+          <p className="mt-4 text-center text-2xl md:text-3xl font-extrabold text-royal">“{t("ওরা পেরেছে — এবার তোমার পালা", "They made it — now it's your turn")}”</p>
+          <p className="mt-2 text-center text-slate-600 max-w-2xl mx-auto">{t("স্বপ্নের ক্যাম্পাসে ওদের জায়গা করে নিয়েছে পরিশ্রম আর সঠিক গাইডলাইন — পরের সাফল্যের গল্পটা হতে পারে তোমার।", "Hard work and the right guidance earned them a place at their dream campus — the next success story could be yours.")}</p>
+          <p className="mt-3 text-slate-600 max-w-2xl mx-auto text-center">{publishedTestimonials.length > 0 ? t("আমাদের সফল শিক্ষার্থীদের কথা শুনুন।", "Hear from our successful students.") : t("নিচের মতামতগুলো নমুনা; আসল সফল শিক্ষার্থীদের নাম, ছবি ও মতামত অ্যাডমিন প্যানেল থেকে যুক্ত করতে হবে।", "The opinions below are samples; the real successful students' names, photos and opinions must be added from the admin panel.")}</p>
           <div className="mt-10 grid md:grid-cols-3 gap-6">
             {publishedTestimonials.length > 0 ? publishedTestimonials.map((x) => (
               <div key={x.id} className="bg-mist rounded-xl p-6 shadow-sm">
@@ -324,7 +327,7 @@ export default function Home() {
               <div key={x.name[1]} className="bg-mist rounded-xl p-6 shadow-sm relative">
                 <span className="absolute top-4 right-4 text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা", "SAMPLE")}</span>
                 <div className="flex items-center gap-3">
-                  <div className={`w-14 h-14 rounded-full ${x.color} text-white grid place-items-center text-xl font-bold`}>{x.init}</div>
+                  <img src={x.photo} alt={t(x.name[0], x.name[1])} className="w-14 h-14 rounded-full object-cover" />
                   <div>
                     <div className="font-semibold text-navy">{t(x.name[0], x.name[1])}</div>
                     <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])} · {t(x.year[0], x.year[1])}</div>
@@ -371,10 +374,10 @@ export default function Home() {
           <h2 className="text-3xl font-bold text-navy">{t("আমাদের সেবা", "Our Services")}</h2>
           <p className="mt-3 text-slate-600 max-w-2xl">{t("ভর্তি প্রস্তুতির প্রতিটি ধাপে কনটেস্ট কোচিং পাশে আছে।", "Contest Coaching supports every step of your admission preparation.")}</p>
           <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-6">
-            {SERVICES.map(([bn, en, Icon]) => (
-              <motion.div key={en} whileHover={{ y: -4 }} className="bg-white rounded-xl p-5 shadow-sm text-center">
-                <div className="mx-auto w-12 h-12 rounded-full bg-royal/10 text-royal grid place-items-center"><Icon size={22} /></div>
-                <div className="mt-3 font-semibold text-navy">{t(bn, en)}</div>
+            {SERVICES.map(([bn, en, Icon, grad]) => (
+              <motion.div key={en} whileHover={{ y: -6 }} className="group bg-white rounded-2xl p-6 shadow-sm hover:shadow-lg transition-shadow text-center">
+                <div className={`mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br ${grad} text-white grid place-items-center shadow-lg ring-1 ring-black/5 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3`}><Icon size={28} /></div>
+                <div className="mt-4 font-semibold text-navy">{t(bn, en)}</div>
               </motion.div>
             ))}
           </div>

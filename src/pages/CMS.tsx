@@ -74,11 +74,13 @@ export default function CMS() {
   async function onUpload(file: File, setUrl: (u: string) => void) {
     setUploading(true);
     setUploadNote("");
-    const url = await uploadCMSImage(file);
+    const { url, error } = await uploadCMSImage(file);
     setUploading(false);
     if (url) {
       setUrl(url);
       setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
+    } else if (error) {
+      setUploadNote(t(`ছবি আপলোড হয়নি: ${error} — নিচে ছবির লিংক (URL) দিন।`, `Image upload failed: ${error} — paste the image link (URL) below instead.`));
     } else {
       setUploadNote(t("আপলোড হয়নি — bucket na thakle image URL boshan।", "Upload failed — if there is no bucket, paste an image URL instead."));
     }

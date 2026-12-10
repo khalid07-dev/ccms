@@ -200,12 +200,13 @@ export async function deleteTestimonial(id: string): Promise<void> {
 }
 
 // Upload an image to the 'cms-images' Storage bucket and return its public
-// URL. Returns null when Supabase is not configured, the bucket does not
-// exist, or the upload fails — the caller then falls back to the image URL
-// field instead. The bucket must be created (public) in the Supabase
-// dashboard; migration 011 deliberately does not create it.
-export async function uploadCMSImage(file: File): Promise<string | null> {
-  if (!isConfigured || !supabase) return null;
+// URL plus the real error reason on failure ({ url, error }). Returns
+// url: null when Supabase is not configured, the bucket does not exist, or
+// the upload fails — the caller then falls back to the image URL field
+// instead and shows the reason. The bucket must be created (public) in the
+// Supabase dashboard; migration 011 deliberately does not create it.
+export async function uploadCMSImage(file: File): Promise<{ url: string | null; error?: string | null }> {
+  if (!isConfigured || !supabase) return { url: null, error: null };
   try {
     const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
     const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
@@ -213,10 +214,10 @@ export async function uploadCMSImage(file: File): Promise<string | null> {
       cacheControl: "3600",
       upsert: false,
     });
-    if (error) return null;
+    if (error) return { url: null, error: error.message };
     const { data } = supabase.storage.from(CMS_BUCKET).getPublicUrl(path);
-    return data?.publicUrl ?? null;
-  } catch {
-    return null;
+    return { url: data?.publicUrl ?? null, error: null };
+  } catch (e) {
+    return { url: null, error: e instanceof Error ? e.message : String(e) };
   }
 }

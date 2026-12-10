@@ -356,16 +356,16 @@ export async function saveCourseToSupabase(course: Course): Promise<{ id: string
 /** Upload a course thumbnail/banner image to the public 'course-materials'
  *  Storage bucket; returns a public URL or null when the bucket does not
  *  exist / upload fails. Never throws. */
-export async function uploadCourseThumbnail(file: File, folder = "course-thumbnails"): Promise<{ url: string | null; bucketMissing: boolean }> {
-  if (!isConfigured || !supabase) return { url: null, bucketMissing: false };
+export async function uploadCourseThumbnail(file: File, folder = "course-thumbnails"): Promise<{ url: string | null; bucketMissing: boolean; error?: string | null }> {
+  if (!isConfigured || !supabase) return { url: null, bucketMissing: false, error: null };
   try {
     const id = typeof crypto !== "undefined" && (crypto as any).randomUUID ? (crypto as any).randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const path = `${folder}/${id}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
     const { error } = await supabase.storage.from("course-materials").upload(path, file);
-    if (error) return { url: null, bucketMissing: /bucket|not found|404/i.test(error.message) };
+    if (error) return { url: null, bucketMissing: /bucket|not found|404/i.test(error.message), error: error.message };
     const { data } = supabase.storage.from("course-materials").getPublicUrl(path);
-    return { url: data.publicUrl, bucketMissing: false };
-  } catch { return { url: null, bucketMissing: false }; }
+    return { url: data.publicUrl, bucketMissing: false, error: null };
+  } catch (e) { return { url: null, bucketMissing: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 export async function deleteCourseFromSupabase(id: string): Promise<boolean> {

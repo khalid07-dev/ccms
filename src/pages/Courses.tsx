@@ -72,7 +72,7 @@ const CF_TYPES: CourseCustomField["field_type"][] = ["text", "number", "date", "
 
 interface CourseForm {
   name: string; titleEn: string; code: string; category: string; description: string;
-  thumbnailUrl: string; bannerUrl: string; duration: string;
+  thumbnailUrl: string; duration: string;
   fee: string; discountedFee: string; admissionFee: string;
   startDate: string; endDate: string; teacherId: string; mode: string;
   totalClasses: string; totalExams: string; lectureSheets: string; status: "active" | "inactive";
@@ -80,7 +80,7 @@ interface CourseForm {
 }
 const emptyForm: CourseForm = {
   name: "", titleEn: "", code: "", category: "SSC", description: "",
-  thumbnailUrl: "", bannerUrl: "", duration: "",
+  thumbnailUrl: "", duration: "",
   fee: "", discountedFee: "", admissionFee: "",
   startDate: "", endDate: "", teacherId: "", mode: "both",
   totalClasses: "", totalExams: "", lectureSheets: "", status: "active",
@@ -92,7 +92,7 @@ function formFromCourse(c: Course): CourseForm {
   return {
     name: c.title_bn, titleEn: c.title_en, code: c.code ?? "", category: c.category,
     description: x.description ?? "", thumbnailUrl: x.thumbnail_url ?? "",
-    bannerUrl: c.banner_image_url ?? "", duration: x.duration ?? "",
+    duration: x.duration ?? "",
     fee: String(c.fee), discountedFee: c.discounted_fee != null ? String(c.discounted_fee) : "",
     admissionFee: c.admission_fee != null ? String(c.admission_fee) : "",
     startDate: c.start_date ?? "", endDate: c.end_date ?? "",
@@ -118,9 +118,8 @@ export default function Courses() {
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
-  // Device image upload (thumbnail / banner) via Supabase Storage.
+  // Device image upload (thumbnail) via Supabase Storage.
   const [thumbUploading, setThumbUploading] = useState(false);
-  const [bannerUploading, setBannerUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
   // Batch form (Phase D: full create/edit/delete, Supabase-first)
   const [bForm, setBForm] = useState<BatchForm>(emptyBatchForm);
@@ -173,19 +172,21 @@ export default function Courses() {
   function startAdd() { setEditingId(null); setForm(emptyForm); setShowForm(true); setNote(""); setUploadNote(""); }
   function startEdit(c: Course) { setEditingId(c.id); setForm(formFromCourse(c)); setShowForm(true); setNote(""); setUploadNote(""); setDetailId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
 
-  /** Upload an image from the device to Storage and put its public URL
-   *  into the form. Never throws; on failure the URL field stays usable. */
-  async function uploadImage(e: React.ChangeEvent<HTMLInputElement>, kind: "thumbnail" | "banner") {
+  /** Upload a thumbnail image from the device to Storage and put its
+   *  public URL into the form. Never throws; on failure the URL field
+   *  stays usable and the real reason is shown in the note. */
+  async function uploadImage(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    const setBusy = kind === "thumbnail" ? setThumbUploading : setBannerUploading;
-    setBusy(true); setUploadNote("");
-    const { url, bucketMissing } = await uploadCourseThumbnail(f, kind === "thumbnail" ? "course-thumbnails" : "course-banners");
-    setBusy(false);
+    setThumbUploading(true); setUploadNote("");
+    const { url, bucketMissing, error } = await uploadCourseThumbnail(f, "course-thumbnails");
+    setThumbUploading(false);
     if (url) {
-      setF(kind === "thumbnail" ? "thumbnailUrl" : "bannerUrl", url);
+      setF("thumbnailUrl", url);
       setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
+    } else if (error) {
+      setUploadNote(t(`ছবি আপলোড হয়নি: ${error} — নিচে ছবির লিংক (URL) দিন।`, `Image upload failed: ${error} — paste the image link (URL) below instead.`));
     } else {
       setUploadNote(bucketMissing
         ? t("স্টোরেজ বাকেট পাওয়া যায়নি — নিচে ছবির লিংক (URL) দিন।", "Storage bucket not found — paste the image link (URL) below instead.")
@@ -217,7 +218,7 @@ export default function Courses() {
       code: form.code.trim() || undefined,
       description: form.description.trim() || undefined,
       thumbnail_url: form.thumbnailUrl.trim() || undefined,
-      banner_image_url: form.bannerUrl.trim() || undefined,
+      banner_image_url: existing?.banner_image_url ?? undefined,
       duration: form.duration.trim() || undefined,
       fee: Number(form.fee) || 0,
       discounted_fee: form.discountedFee === "" ? undefined : Number(form.discountedFee) || 0,
@@ -506,19 +507,10 @@ export default function Courses() {
                       <label className="text-sm font-medium">{t("থাম্বনেইল ছবি", "Thumbnail image")}</label>
                       <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
                         {thumbUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload an image from your device")}
-                        <input type="file" accept="image/*" className="hidden" disabled={thumbUploading} onChange={(e) => uploadImage(e, "thumbnail")} />
+                        <input type="file" accept="image/*" className="hidden" disabled={thumbUploading} onChange={(e) => uploadImage(e)} />
                       </label>
                       {form.thumbnailUrl && <img src={form.thumbnailUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
                       <input className={inputCls + " mt-2"} type="url" value={form.thumbnailUrl} onChange={(e) => setF("thumbnailUrl", e.target.value)} placeholder={t("অথবা লিংক দিন: https://…", "Or paste a link: https://…")} />
-                    </div>
-                    <div>
-                      <label className="text-sm font-medium">{t("ব্যানার ছবি", "Banner image")}</label>
-                      <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
-                        {bannerUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload an image from your device")}
-                        <input type="file" accept="image/*" className="hidden" disabled={bannerUploading} onChange={(e) => uploadImage(e, "banner")} />
-                      </label>
-                      {form.bannerUrl && <img src={form.bannerUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
-                      <input className={inputCls + " mt-2"} type="url" value={form.bannerUrl} onChange={(e) => setF("bannerUrl", e.target.value)} placeholder={t("অথবা লিংক দিন: https://…", "Or paste a link: https://…")} />
                     </div>
                     {uploadNote && <p className="text-sm text-slate-500">{uploadNote}</p>}
                     <div><label className="text-sm font-medium">{t("মেয়াদ", "Duration")}</label><input className={inputCls} value={form.duration} onChange={(e) => setF("duration", e.target.value)} placeholder={t("যেমন: ৬ মাস", "e.g. 6 months")} /></div>
