@@ -173,8 +173,8 @@ export default function Courses() {
   function startEdit(c: Course) { setEditingId(c.id); setForm(formFromCourse(c)); setShowForm(true); setNote(""); setUploadNote(""); setDetailId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
 
   /** Upload a thumbnail image from the device to Storage and put its
-   *  public URL into the form. Never throws; on failure the URL field
-   *  stays usable and the real reason is shown in the note. */
+   *  public URL into the form. Never throws; on failure the real reason
+   *  is shown in the note. */
   async function uploadImage(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -186,11 +186,11 @@ export default function Courses() {
       setF("thumbnailUrl", url);
       setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
     } else if (error) {
-      setUploadNote(t(`ছবি আপলোড হয়নি: ${error} — নিচে ছবির লিংক (URL) দিন।`, `Image upload failed: ${error} — paste the image link (URL) below instead.`));
+      setUploadNote(t(`ছবি আপলোড হয়নি: ${error}`, `Image upload failed: ${error}`));
     } else {
       setUploadNote(bucketMissing
-        ? t("স্টোরেজ বাকেট পাওয়া যায়নি — নিচে ছবির লিংক (URL) দিন।", "Storage bucket not found — paste the image link (URL) below instead.")
-        : t("আপলোড ব্যর্থ হয়েছে — নিচে ছবির লিংক (URL) দিন।", "Upload failed — paste the image link (URL) below instead."));
+        ? t("স্টোরেজ বাকেট পাওয়া যায়নি — আবার চেষ্টা করুন।", "Storage bucket not found — please try again.")
+        : t("আপলোড ব্যর্থ হয়েছে — আবার চেষ্টা করুন।", "Upload failed — please try again."));
     }
   }
 
@@ -510,7 +510,6 @@ export default function Courses() {
                         <input type="file" accept="image/*" className="hidden" disabled={thumbUploading} onChange={(e) => uploadImage(e)} />
                       </label>
                       {form.thumbnailUrl && <img src={form.thumbnailUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
-                      <input className={inputCls + " mt-2"} type="url" value={form.thumbnailUrl} onChange={(e) => setF("thumbnailUrl", e.target.value)} placeholder={t("অথবা লিংক দিন: https://…", "Or paste a link: https://…")} />
                     </div>
                     {uploadNote && <p className="text-sm text-slate-500">{uploadNote}</p>}
                     <div><label className="text-sm font-medium">{t("মেয়াদ", "Duration")}</label><input className={inputCls} value={form.duration} onChange={(e) => setF("duration", e.target.value)} placeholder={t("যেমন: ৬ মাস", "e.g. 6 months")} /></div>

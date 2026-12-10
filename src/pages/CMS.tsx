@@ -80,9 +80,9 @@ export default function CMS() {
       setUrl(url);
       setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
     } else if (error) {
-      setUploadNote(t(`ছবি আপলোড হয়নি: ${error} — নিচে ছবির লিংক (URL) দিন।`, `Image upload failed: ${error} — paste the image link (URL) below instead.`));
+      setUploadNote(t(`ছবি আপলোড হয়নি: ${error}`, `Image upload failed: ${error}`));
     } else {
-      setUploadNote(t("আপলোড হয়নি — bucket na thakle image URL boshan।", "Upload failed — if there is no bucket, paste an image URL instead."));
+      setUploadNote(t("ছবি আপলোড হয়নি — আবার চেষ্টা করুন।", "Image upload failed — please try again."));
     }
   }
 
@@ -186,7 +186,7 @@ function ContentTab({ tab, sections, items, setContents, editing, setEditing, se
                 : <Badge tone="amber">{t("খসড়া", "Draft")}</Badge>}
             </div>
             {c.body && <p className="text-sm text-slate-600 mt-1 line-clamp-2">{c.body}</p>}
-            {c.image_url && <p className="text-xs text-slate-400 mt-1 truncate">{c.image_url}</p>}
+            {c.image_url && <img src={c.image_url} alt={c.title} className="mt-2 h-20 w-32 object-cover rounded-lg bg-slate-100" />}
             <div className="mt-2 flex gap-2 flex-wrap">
               <button className={btnGhost} onClick={() => startEdit(c)}>{t("সম্পাদনা", "Edit")}</button>
               <button className={btnGhost} onClick={() => togglePublish(c)}>{c.is_published ? t("আনপাবলিশ", "Unpublish") : t("প্রকাশ করুন", "Publish")}</button>
@@ -215,17 +215,16 @@ function ContentTab({ tab, sections, items, setContents, editing, setEditing, se
             <datalist id="cms-contact-keys">{CONTACT_KEYS.map((k) => <option key={k} value={k} />)}</datalist>
             <label className="text-sm font-medium">{t("বিস্তারিত", "Details")}</label>
             <textarea className={inputCls} rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
-            <label className="text-sm font-medium">{t("ছবির URL", "Image URL")}</label>
-            <input className={inputCls} placeholder="https://…" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
             <div>
-              <label className="text-sm font-medium">{t("অথবা ছবি আপলোড করুন", "Or upload an image")}</label>
+              <label className="text-sm font-medium">{t("ছবি আপলোড করুন", "Upload an image")}</label>
               <input type="file" accept="image/*" className="block mt-1 text-sm" disabled={uploading}
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f, (u) => setForm((p) => ({ ...p, image_url: u }))); e.target.value = ""; }} />
               {uploading && <p className="text-xs text-slate-500 mt-1">{t("আপলোড হচ্ছে...", "Uploading...")}</p>}
               {uploadNote && <p className="text-xs text-slate-500 mt-1">{uploadNote}</p>}
+              {form.image_url && <img src={form.image_url} alt="" className="mt-2 h-24 w-full max-w-xs object-cover rounded-lg bg-slate-100" />}
             </div>
             <label className="text-sm font-medium">{t("লিংক (ঐচ্ছিক)", "Link (optional)")}</label>
-            <input className={inputCls} placeholder="https://…" value={form.link_url} onChange={(e) => setForm({ ...form, link_url: e.target.value })} />
+            <input className={inputCls} placeholder={t("লিংকের ঠিকানা লিখুন", "Enter the link address")} value={form.link_url} onChange={(e) => setForm({ ...form, link_url: e.target.value })} />
             <label className="text-sm font-medium">{t("ক্রম", "Order")}</label>
             <input type="number" className={inputCls} value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) || 0 })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} /> {t("প্রকাশিত", "Published")}</label>
@@ -320,14 +319,13 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
             <select className={inputCls} value={form.rating} onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}>
               {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} ★</option>)}
             </select>
-            <label className="text-sm font-medium">{t("ছবির URL", "Photo URL")}</label>
-            <input className={inputCls} placeholder="https://…" value={form.photo_url} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} />
             <div>
-              <label className="text-sm font-medium">{t("অথবা ছবি আপলোড করুন", "Or upload a photo")}</label>
+              <label className="text-sm font-medium">{t("ছবি আপলোড করুন", "Upload a photo")}</label>
               <input type="file" accept="image/*" className="block mt-1 text-sm" disabled={uploading}
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f, (u) => setForm((p) => ({ ...p, photo_url: u }))); e.target.value = ""; }} />
               {uploading && <p className="text-xs text-slate-500 mt-1">{t("আপলোড হচ্ছে...", "Uploading...")}</p>}
               {uploadNote && <p className="text-xs text-slate-500 mt-1">{uploadNote}</p>}
+              {form.photo_url && <img src={form.photo_url} alt="" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} /> {t("প্রকাশিত", "Published")}</label>
             <div className="flex gap-2">

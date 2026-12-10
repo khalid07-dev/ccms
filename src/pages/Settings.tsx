@@ -4,6 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, mutate, resetDemo, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
+import { uploadCMSImage } from "../lib/cms";
 import { Card, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import { canPerm } from "../lib/permissions";
 
@@ -59,6 +60,25 @@ export default function Settings() {
   const [form, setForm] = useState<SysForm>(() => defaultsFrom(getDB()));
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [faviconUploading, setFaviconUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState("");
+
+  async function onImageUpload(file: File, field: "logo_url" | "favicon_url") {
+    const setBusy = field === "logo_url" ? setLogoUploading : setFaviconUploading;
+    setBusy(true);
+    setUploadNote("");
+    const { url, error } = await uploadCMSImage(file);
+    setBusy(false);
+    if (url) {
+      set(field, url);
+      setUploadNote(t("ছবি আপলোড হয়েছে।", "Image uploaded."));
+    } else {
+      setUploadNote(error
+        ? t(`ছবি আপলোড হয়নি: ${error}`, `Image upload failed: ${error}`)
+        : t("ছবি আপলোড হয়নি — আবার চেষ্টা করুন।", "Image upload failed — please try again."));
+    }
+  }
 
   // Load academic years (for the current-year select) + saved settings:
   // system_settings first, then website_settings hero/contact as before.
@@ -140,10 +160,23 @@ export default function Settings() {
         <div className="space-y-3">
           <label className="text-sm font-medium">{t("কোচিংয়ের নাম", "Coaching name")}</label>
           <input className={inputCls} value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={t("যেমন: কনটেস্ট কোচিং", "e.g. Contest Coaching")} />
-          <label className="text-sm font-medium">{t("লোগোর URL", "Logo URL")}</label>
-          <input className={inputCls} placeholder="https://…" value={form.logo_url} onChange={(e) => set("logo_url", e.target.value)} />
-          <label className="text-sm font-medium">{t("ফেভিকন URL", "Favicon URL")}</label>
-          <input className={inputCls} placeholder="https://…" value={form.favicon_url} onChange={(e) => set("favicon_url", e.target.value)} />
+          <label className="text-sm font-medium">{t("লোগো", "Logo")}</label>
+          <div>
+            <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
+              {logoUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে লোগো আপলোড করুন", "Upload a logo from your device")}
+              <input type="file" accept="image/*" className="hidden" disabled={logoUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImageUpload(f, "logo_url"); e.target.value = ""; }} />
+            </label>
+            {form.logo_url && <img src={form.logo_url} alt="" className="mt-2 h-14 w-auto max-w-full object-contain rounded-lg bg-slate-100 px-2" />}
+          </div>
+          <label className="text-sm font-medium">{t("ফেভিকন", "Favicon")}</label>
+          <div>
+            <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
+              {faviconUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ফেভিকন আপলোড করুন", "Upload a favicon from your device")}
+              <input type="file" accept="image/*" className="hidden" disabled={faviconUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImageUpload(f, "favicon_url"); e.target.value = ""; }} />
+            </label>
+            {form.favicon_url && <img src={form.favicon_url} alt="" className="mt-2 h-8 w-8 object-contain rounded bg-slate-100" />}
+            {uploadNote && <p className="text-xs text-slate-500 mt-2">{uploadNote}</p>}
+          </div>
           <label className="text-sm font-medium">{t("ফোন", "Phone")}</label>
           <input className={inputCls} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
           <label className="text-sm font-medium">{t("ইমেইল", "Email")}</label>

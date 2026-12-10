@@ -7,6 +7,7 @@ import {
   saveTeacherToSupabase, deleteTeacherFromSupabase,
   saveTeacherClassRecordToSupabase, deleteTeacherClassRecordFromSupabase,
   saveTeacherPaymentToSupabase, deleteTeacherPaymentFromSupabase,
+  uploadCourseThumbnail,
   type DB,
 } from "../lib/store";
 import { bdt, bnNum, todayISO, type Teacher, type TeacherClassRecord, type TeacherPayment } from "../lib/demo";
@@ -52,6 +53,23 @@ export default function Teachers() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoNote, setPhotoNote] = useState("");
+
+  async function onPhotoUpload(file: File) {
+    setPhotoUploading(true);
+    setPhotoNote("");
+    const { url, error } = await uploadCourseThumbnail(file, "teacher-photos");
+    setPhotoUploading(false);
+    if (url) {
+      setForm((p) => ({ ...p, photo_url: url }));
+      setPhotoNote(t("ছবি আপলোড হয়েছে।", "Photo uploaded."));
+    } else {
+      setPhotoNote(error
+        ? t(`ছবি আপলোড হয়নি: ${error}`, `Photo upload failed: ${error}`)
+        : t("ছবি আপলোড হয়নি — আবার চেষ্টা করুন।", "Photo upload failed — please try again."));
+    }
+  }
   // Detail-view state
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -252,7 +270,15 @@ export default function Teachers() {
                   <option value="on_leave">{t("ছুটিতে", "On leave")}</option>
                   <option value="resigned">{t("পদত্যাগ করেছেন", "Resigned")}</option>
                 </select>
-                <input className={inputCls} placeholder={t("ছবির URL", "Photo URL")} value={form.photo_url} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} />
+                <div className="sm:col-span-2">
+                  <label className="text-sm font-medium">{t("ছবি", "Photo")}</label>
+                  <label className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-navy cursor-pointer hover:bg-slate-100">
+                    {photoUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload a photo from your device")}
+                    <input type="file" accept="image/*" className="hidden" disabled={photoUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhotoUpload(f); e.target.value = ""; }} />
+                  </label>
+                  {form.photo_url && <img src={form.photo_url} alt="" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
+                  {photoNote && <p className="text-xs text-slate-500 mt-1">{photoNote}</p>}
+                </div>
                 <div className="sm:col-span-2">
                   <p className="text-sm font-semibold mb-1">{t("নির্ধারিত কোর্স", "Assigned courses")}</p>
                   <div className="flex flex-wrap gap-3">

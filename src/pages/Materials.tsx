@@ -21,16 +21,16 @@ const TYPE_LABELS: Record<MatType, { bn: string; en: string }> = {
 const typeLabel = (t: MatType, lang: "bn" | "en") => TYPE_LABELS[t]?.[lang] ?? t;
 
 /** Upload to the course-materials bucket; returns a public URL or null when
- *  the bucket does not exist / upload fails. Never throws. */
-export async function uploadCourseFile(file: File): Promise<{ url: string | null; bucketMissing: boolean }> {
-  if (!isConfigured || !supabase) return { url: null, bucketMissing: false };
+ *  the upload fails, plus the real error reason. Never throws. */
+export async function uploadCourseFile(file: File): Promise<{ url: string | null; bucketMissing: boolean; error?: string | null }> {
+  if (!isConfigured || !supabase) return { url: null, bucketMissing: false, error: null };
   try {
     const path = `${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
     const { error } = await supabase.storage.from(BUCKET).upload(path, file);
-    if (error) return { url: null, bucketMissing: /bucket|not found|404/i.test(error.message) };
+    if (error) return { url: null, bucketMissing: /bucket|not found|404/i.test(error.message), error: error.message };
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-    return { url: data.publicUrl, bucketMissing: false };
-  } catch { return { url: null, bucketMissing: false }; }
+    return { url: data.publicUrl, bucketMissing: false, error: null };
+  } catch (e) { return { url: null, bucketMissing: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 async function saveCourseMaterialToSupabase(m: LMSMaterial): Promise<string | null> {
@@ -124,11 +124,11 @@ export default function Materials() {
   function resetForm() { setEditingId(""); setTitle(""); setSubject(""); setType("pdf"); setCourseId(""); setFileUrl(""); setBucketNote(""); }
   async function onFileChosen(f: File | undefined) {
     if (!f) return;
-    const { url, bucketMissing } = await uploadCourseFile(f);
+    const { url, error } = await uploadCourseFile(f);
     if (url) { setFileUrl(url); setBucketNote(""); }
-    else setBucketNote(bucketMissing
-      ? t("স্টোরেজ বাকেট 'course-materials' এখনো তৈরি হয়নি — নিচে ফাইলের লিংক (URL) দিন।", "Storage bucket 'course-materials' is not created yet — paste the file link (URL) below instead.")
-      : t("আপলোড হয়নি — নিচে ফাইলের লিংক (URL) দিন।", "Upload failed — paste the file link (URL) below instead."));
+    else setBucketNote(error
+      ? t(`ফাইল আপলোড হয়নি: ${error}`, `File upload failed: ${error}`)
+      : t("ফাইল আপলোড হয়নি — আবার চেষ্টা করুন।", "File upload failed — please try again."));
   }
   async function saveMaterial(e: FormEvent) {
     e.preventDefault();
@@ -197,13 +197,12 @@ export default function Materials() {
             <select className={inputCls} value={type} onChange={(e) => setType(e.target.value as MatType)}>
               {(Object.keys(TYPE_LABELS) as MatType[]).map((k) => <option key={k} value={k}>{typeLabel(k, lang)}</option>)}
             </select>
-            <label className="block text-sm text-slate-500">{t("ফাইল আপলোড (বাকেট থাকলে)", "Upload a file (if the bucket exists)")}
+            <label className="block text-sm text-slate-500">{t("ফাইল আপলোড করুন", "Upload a file")}
               <input className={inputCls} type="file" onChange={(e) => onFileChosen(e.target.files?.[0])} />
             </label>
             {bucketNote && <p className="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-3 py-2">{bucketNote}</p>}
-            <input className={inputCls} placeholder={t("ফাইলের লিংক (URL) — আপলোড না হলে এখানে দিন", "File link (URL) — paste here if upload is unavailable")} value={fileUrl} onChange={(e) => setFileUrl(e.target.value)} />
+            {fileUrl && <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{t("ফাইল আপলোড হয়েছে।", "File uploaded.")}</p>}
             <div className="flex gap-2"><button className={btnPrimary}>{editingId ? t("সংরক্ষণ করুন", "Save") : t("যোগ করুন", "Add")}</button>{editingId && <button type="button" onClick={resetForm} className={btnGhost}>{t("বাতিল", "Cancel")}</button>}</div>
-            <p className="text-xs text-slate-400">{t("নোট: 'course-materials' স্টোরেজ বাকেট Supabase ড্যাশবোর্ডে তৈরি করতে হবে (পাবলিক রিড)। বাকেট না থাকলে শুধু লিংক ব্যবহার করা যাবে।", "Note: the 'course-materials' storage bucket must be created in the Supabase dashboard (public read). Without it, only links can be used.")}</p>
           </form></Card>}
       </div>
     </div>
