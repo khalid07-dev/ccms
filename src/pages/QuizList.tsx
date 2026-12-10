@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, quizEligibility, quizStatus, quizStartsAt, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, quizEligibility, quizVisibleToStudent, quizStatus, quizStartsAt, formatDhakaDateTime, type DB } from "../lib/store";
 import { bnNum } from "../lib/demo";
 import { Card, Badge, Empty, btnPrimary } from "../components/ui";
 import { Trophy } from "lucide-react";
@@ -29,13 +29,18 @@ export default function QuizList() {
       if (sa !== "ended" && sb !== "ended") return quizStartsAt(a) - quizStartsAt(b);
       return b.date.localeCompare(a.date);
     });
-  const withEligibility = list.map((q) => ({ q, elig: quizEligibility(db, q, session, roles, student) }));
-  const hiddenCount = staff ? 0 : withEligibility.filter((x) => !x.elig.ok).length;
-  const visible = staff ? withEligibility : withEligibility.filter((x) => x.elig.ok);
+  // Visibility (list) vs eligibility (take now) are different checks:
+  // an upcoming quiz is VISIBLE as "আসন্ন" even though it cannot be
+  // started yet. Filtering the list by quizEligibility hid every upcoming
+  // quiz from students (finding A). `elig` still gates the Take button.
+  const withEligibility = list.map((q) => ({ q, vis: quizVisibleToStudent(db, q, session, roles, student), elig: quizEligibility(db, q, session, roles, student) }));
+  const hiddenCount = staff ? 0 : withEligibility.filter((x) => !x.vis.ok).length;
+  const visible = staff ? withEligibility : withEligibility.filter((x) => x.vis.ok);
   const fmtWindow = (q: (typeof list)[number]) => {
     if (q.start_at || q.end_at) {
-      const f = (s?: string) => (s ? new Date(s).toLocaleString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
-      return `${f(q.start_at)} – ${f(q.end_at)}`;
+      // Asia/Dhaka, explicitly — the stored values are UTC.
+      const loc = lang === "bn" ? "bn-BD" : "en-GB";
+      return `${formatDhakaDateTime(q.start_at, loc)} – ${formatDhakaDateTime(q.end_at, loc)}`;
     }
     return q.date;
   };

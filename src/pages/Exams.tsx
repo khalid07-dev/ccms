@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { supabase, isConfigured } from "../lib/supabase";
-import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, logActivity, displayStudentId, type DB } from "../lib/store";
 import { bnNum, todayISO, type Exam, type ExamResult } from "../lib/demo";
 import { canPerm } from "../lib/permissions";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
@@ -59,16 +59,23 @@ async function deleteExamFromSupabase(id: string): Promise<boolean> {
   if (!isConfigured || !supabase || !isUuid(id)) return false;
   try { const { error } = await supabase.from("exams").delete().eq("id", id); return !error; } catch { return false; }
 }
-async function saveMarksToSupabase(examId: string, rows: { student_id: string; marks: number }[]): Promise<boolean> {
-  if (!isConfigured || !supabase || !isUuid(examId)) return false;
+async function saveMarksToSupabase(examId: string, rows: { student_id: string; marks: number }[]): Promise<{ ok: boolean; error?: string }> {
+  if (!isConfigured || !supabase || !isUuid(examId)) return { ok: false, error: "Supabase সংযুক্ত নয়" };
+  // Per-row UPSERT on the unique (exam_id, student_id) key — never
+  // delete-then-insert. The old code deleted ALL results for the exam
+  // first, so one bad row in the re-insert wiped every student's marks
+  // for that exam. An upsert touches only the rows it is given, and a
+  // failed row reports its error instead of showing success.
+  const valid = rows.filter((r) => isUuid(r.student_id));
+  if (!valid.length) return { ok: true };
   try {
-    const del = await supabase.from("exam_results").delete().eq("exam_id", examId);
-    if (del.error) return false;
-    const valid = rows.filter((r) => isUuid(r.student_id));
-    if (!valid.length) return true;
-    const { error } = await supabase.from("exam_results").insert(valid.map((r) => ({ exam_id: examId, student_id: r.student_id, marks: r.marks })));
-    return !error;
-  } catch { return false; }
+    const { error } = await supabase.from("exam_results").upsert(
+      valid.map((r) => ({ exam_id: examId, student_id: r.student_id, marks: r.marks })),
+      { onConflict: "exam_id,student_id" },
+    );
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (e: any) { return { ok: false, error: e?.message || "সংরক্ষণ ব্যর্থ হয়েছে" }; }
 }
 
 export default function Exams() {
@@ -193,29 +200,51 @@ export default function Exams() {
     const rec: Exam = { id: editingId || uid(), title: title.trim(), subject: subject.trim(), batch_id: batchId, course_id: courseId || undefined, mode, date, total_marks: Number(total) || 100 };
     if (!rec.title) return;
     const sbId = await saveExamToSupabase(rec);
+    if (!sbId && isConfigured) {
+      // Live mode: do not silently keep an exam Supabase rejected.
+      setMsg(t("Supabase-এ সংরক্ষণ হয়নি — পরীক্ষাটি সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the exam was not saved, please try again."));
+      return;
+    }
+    if (sbId) void logActivity(editingId ? "update" : "create", "exam", sbId, { title: rec.title });
     const finalId = sbId || rec.id;
     setExams((prev) => editingId || sbId ? prev.map((x) => (x.id === editingId || x.id === sbId ? { ...rec, id: finalId } : x)).concat(prev.some((x) => x.id === editingId || x.id === sbId) ? [] : [{ ...rec, id: finalId }]) : [...prev, { ...rec, id: finalId }]);
-    setMsg(sbId ? t("পরীক্ষা Supabase-এ সংরক্ষিত হয়েছে।", "Exam saved to Supabase.") : t("Supabase-এ সংরক্ষণ হয়নি — ডেমো মোডে সংরক্ষিত হয়েছে।", "Supabase save failed — saved in demo mode."));
+    setMsg(sbId ? t("পরীক্ষা Supabase-এ সংরক্ষিত হয়েছে।", "Exam saved to Supabase.") : t("Supabase সংযুক্ত নয় — ডেমো মোডে সংরক্ষিত হয়েছে।", "Supabase not connected — saved in demo mode."));
     resetForm();
   }
   async function delExam(id: string) {
     if (!window.confirm(t("এই পরীক্ষা ও এর সব ফলাফল মুছে ফেলবেন?", "Delete this exam and all its results?"))) return;
-    await deleteExamFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteExamFromSupabase(id);
+      if (!ok) {
+        setMsg(t("Supabase থেকে পরীক্ষা মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the exam from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteExamFromSupabase(id);
+    }
+    void logActivity("delete", "exam", id, {});
     setExams((p) => p.filter((x) => x.id !== id)); setResults((p) => p.filter((r) => r.exam_id !== id));
     if (selExam === id) setSelExam("");
   }
   async function saveMarks() {
     if (!exam) return;
     const rows = examStudents.map((s) => ({ student_id: s.id, marks: marks[s.id] !== undefined && marks[s.id] !== "" ? Number(marks[s.id]) : (results.find((r) => r.exam_id === exam.id && r.student_id === s.id)?.marks ?? 0) })).filter((r) => marks[r.student_id] !== undefined || results.some((x) => x.exam_id === exam.id && x.student_id === r.student_id));
-    const ok = await saveMarksToSupabase(exam.id, rows);
+    const { ok, error } = await saveMarksToSupabase(exam.id, rows);
+    if (!ok) {
+      // The local results are NOT touched: the server still holds the old
+      // marks, and showing the new ones would lie about what is saved.
+      setMsg(t("নম্বর সংরক্ষণ হয়নি", "Marks were not saved.") + (error ? ` (${error})` : ""));
+      return;
+    }
     setResults((prev) => { const rest = prev.filter((r) => r.exam_id !== exam.id); rows.forEach((r) => rest.push({ id: uid(), exam_id: exam.id, student_id: r.student_id, marks: Math.max(0, Math.min(exam.total_marks, r.marks)) })); return rest; });
     setMarks({});
-    setMsg(ok ? t("নম্বর Supabase-এ সংরক্ষিত হয়েছে।", "Marks saved to Supabase.") : t("Supabase-এ সংরক্ষণ হয়নি — ডেমো মোডে সংরক্ষিত হয়েছে।", "Supabase save failed — saved in demo mode."));
+    void logActivity("update", "exam_results", exam.id, { title: exam.title, students: rows.length });
+    setMsg(isConfigured ? t("নম্বর Supabase-এ সংরক্ষিত হয়েছে।", "Marks saved to Supabase.") : t("ডেমো মোডে নম্বর সংরক্ষিত হয়েছে।", "Marks saved in demo mode."));
   }
   function exportCsv() {
     if (!exam) return;
     const head = "Student ID,Name,Subject,Obtained,Total,Grade,GPA,Position\n";
-    const lines = examResults.map((r) => { const s = db.students.find((x) => x.id === r.student_id); const g = gradeFor(r.marks, exam.total_marks); return [s?.student_id || "", `"${(s?.full_name || "").replace(/"/g, '""')}"`, `"${exam.subject}"`, r.marks, exam.total_marks, g.grade, g.gpa.toFixed(1), ranks[r.student_id] ?? ""].join(","); });
+    const lines = examResults.map((r) => { const s = db.students.find((x) => x.id === r.student_id); const g = gradeFor(r.marks, exam.total_marks); return [s ? displayStudentId(s) : "", `"${(s?.full_name || "").replace(/"/g, '""')}"`, `"${exam.subject}"`, r.marks, exam.total_marks, g.grade, g.gpa.toFixed(1), ranks[r.student_id] ?? ""].join(","); });
     const blob = new Blob(["\uFEFF" + head + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `results-${exam.title.replace(/[^\w-]+/g, "_")}.csv`; a.click(); URL.revokeObjectURL(a.href);
   }
@@ -232,7 +261,7 @@ export default function Exams() {
       <p className="text-xs text-slate-500">{t("গ্রেড স্কেল: A+ ≥৮০% (GPA ৫.০), A ৭০–৭৯ (৪.০), A- ৬০–৬৯ (৩.৫), B ৫০–৫৯ (৩.০), C ৪০–৪৯ (২.০), D ৩৩–৩৯ (১.০), F <৩৩ (০.০)। পাস নম্বর ৩৩%। সমান নম্বরে মেধা অবস্থান একই হয়।", "Grade scale: A+ ≥80% (GPA 5.0), A 70–79 (4.0), A- 60–69 (3.5), B 50–59 (3.0), C 40–49 (2.0), D 33–39 (1.0), F <33 (0.0). Pass mark 33%. Equal marks share a merit position.")}</p>
 
       {!staff && me && (
-        <Card><h2 className="font-bold mb-3">{t("আমার ফলাফল", "My results")} — {me.full_name} ({me.student_id}) {myGpa !== null && <Badge tone="green">GPA {myGpa.toFixed(2)}</Badge>}</h2>
+        <Card><h2 className="font-bold mb-3">{t("আমার ফলাফল", "My results")} — {me.full_name} ({displayStudentId(me)}) {myGpa !== null && <Badge tone="green">GPA {myGpa.toFixed(2)}</Badge>}</h2>
           {myResults.length ? (() => {
             const groups = new Map<string, { name: string; rows: { r: ExamResult; e: Exam }[] }>();
             myResults.forEach((r) => {
@@ -304,7 +333,7 @@ export default function Exams() {
           {staff && examResults.length > 0 && <button onClick={exportCsv} className={btnGhost}>{t("CSV ডাউনলোড", "Download CSV")}</button>}</div>
           {stats && <p className="text-sm text-slate-600 mb-3">{t("গড়", "Avg")} {bnNum(Math.round(stats.avg * 10) / 10, lang)} · {t("সর্বোচ্চ", "Highest")} {bnNum(stats.high, lang)} · {t("সর্বনিম্ন", "Lowest")} {bnNum(stats.low, lang)} · {t("পাস", "Pass")} {bnNum(stats.passPct, lang)}% · {bnNum(stats.count, lang)} {t("জন", "students")}</p>}
           {examStudents.length ? examStudents.map((s) => { const r = results.find((x) => x.exam_id === exam.id && x.student_id === s.id); const g = r ? gradeFor(r.marks, exam.total_marks) : null; const canSee = staff || (me && me.id === s.id); if (!canSee) return null; return (
-            <div key={s.id} className="flex flex-wrap justify-between items-center gap-2 py-2 border-b last:border-0 text-sm"><span>{s.full_name} <span className="text-slate-400">({s.student_id})</span></span>
+            <div key={s.id} className="flex flex-wrap justify-between items-center gap-2 py-2 border-b last:border-0 text-sm"><span>{s.full_name} <span className="text-slate-400">({displayStudentId(s)})</span></span>
               <span className="flex items-center gap-2">
                 {staff ? <input className="w-24 border rounded-lg px-2 py-1 text-right" type="number" min={0} max={exam.total_marks} placeholder="—" value={marks[s.id] ?? (r ? String(r.marks) : "")} onChange={(e) => setMarks((m) => ({ ...m, [s.id]: e.target.value }))} /> : <b>{r ? `${bnNum(r.marks, lang)}/${bnNum(exam.total_marks, lang)}` : "—"}</b>}
                 {g && <><Badge tone={g.pass ? "green" : "red"}>{g.grade}</Badge><span className="text-slate-500">GPA {g.gpa.toFixed(1)} · {t("মেধা", "Merit")} {bnNum(ranks[s.id] ?? 0, lang)}</span></>}
@@ -319,7 +348,7 @@ export default function Exams() {
           <div className="flex flex-wrap gap-2 mb-3">
             <select className={inputCls} style={{ maxWidth: 320 }} value={sheetStudent} onChange={(e) => setSheetStudent(e.target.value)}>
               <option value="">{t("শিক্ষার্থী বেছে নিন", "Choose a student")}</option>
-              {(staff ? examStudents : me ? [me] : []).map((s) => <option key={s.id} value={s.id}>{s.full_name} ({s.student_id})</option>)}
+              {(staff ? examStudents : me ? [me] : []).map((s) => <option key={s.id} value={s.id}>{s.full_name} ({displayStudentId(s)})</option>)}
             </select>
             <button onClick={() => window.print()} disabled={!sheetResult} className={btnPrimary}>{t("প্রিন্ট করুন", "Print")}</button>
           </div>
@@ -329,7 +358,7 @@ export default function Exams() {
               <p className="text-center text-sm text-slate-500">{t("মার্কশিট", "Marksheet")} — {exam.title}</p>
               <div className="mt-4 space-y-1 text-sm">
                 <p>{t("নাম", "Name")}: <b>{sheetStu.full_name}</b></p>
-                <p>{t("শিক্ষার্থী আইডি", "Student ID")}: {sheetStu.student_id}</p>
+                <p>{t("শিক্ষার্থী আইডি", "Student ID")}: {displayStudentId(sheetStu)}</p>
                 <p>{t("বিষয়", "Subject")}: {exam.subject}</p>
                 <p>{t("পরীক্ষার তারিখ", "Exam date")}: {exam.date}</p>
                 <p>{t("প্রাপ্ত নম্বর", "Obtained")}: <b>{bnNum(sheetResult.marks, lang)}</b> / {bnNum(exam.total_marks, lang)} ({bnNum(Math.round(g.pct), lang)}%)</p>

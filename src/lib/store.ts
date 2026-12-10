@@ -1,6 +1,7 @@
 // Data layer: Supabase when configured, demo (localStorage) otherwise.
 // Writes try Supabase first, then fall back to demo so the app always works.
 import { supabase, isConfigured } from "./supabase";
+import { reportLiveError, clearLiveError } from "./liveStatus";
 import type { Session } from "@supabase/supabase-js";
 import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem, type Student } from "./demo";
 export { resetDemo };
@@ -10,6 +11,53 @@ let cache: DB | null = null;
 export function getDB(): DB { if (!cache) cache = loadDemo(); return cache; }
 export function setDB(d: DB) { cache = d; saveDemo(d); }
 export function mutate(fn: (d: DB) => void) { const d = getDB(); fn(d); setDB(d); }
+// Drop BOTH the in-memory cache and the localStorage copy, so the next
+// getDB() re-seeds from the pristine demo seed. Used on login/logout in
+// live mode: the cache may hold the previous user's live rows, and a new
+// session must never start on top of them (a student must never see a
+// cached admin data set).
+export function resetLocalDB() { cache = null; resetDemo(); }
+
+// ---- Asia/Dhaka time formatting --------------------------------------------
+// Quiz/course times are stored in UTC (timestamptz). Rendering them with
+// .slice(11, 16) showed the UTC time (04:00) instead of Dhaka time
+// (10:00). Every displayed time must go through these helpers.
+const DHAKA_TZ = "Asia/Dhaka";
+export function formatDhakaTime(iso?: string | null, locale = "bn-BD"): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString(locale, { timeZone: DHAKA_TZ, hour: "2-digit", minute: "2-digit" });
+}
+export function formatDhakaDateTime(iso?: string | null, locale = "bn-BD"): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString(locale, { timeZone: DHAKA_TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+// ---- Student identity helpers ----------------------------------------------
+// The student login ID is the registration/roll number; the internal
+// STU-... code is only a fallback (Khalid, the first real student, has no
+// registration_no yet, so his STU number IS his login ID).
+export function displayStudentId(s: Pick<Student, "student_id" | "registration_no">): string {
+  return (s.registration_no || "").trim() || s.student_id;
+}
+
+// Batch membership lives in student_enrollments (students.batch_id is a
+// legacy single-batch column and is empty for live students). Always
+// derive it from enrollments first, falling back to the legacy column.
+export function studentBatchIds(db: DB, studentId: string): string[] {
+  const ids = new Set<string>();
+  (db.enrollments || []).forEach((e) => { if (e.student_id === studentId && e.status === "active") ids.add(e.batch_id); });
+  const s = db.students.find((x) => x.id === studentId);
+  if (s?.batch_id) ids.add(s.batch_id);
+  return [...ids];
+}
+export function studentBatchId(db: DB, s: Student): string {
+  const en = (db.enrollments || []).find((e) => e.student_id === s.id && e.status === "active");
+  return en?.batch_id || s.batch_id || "";
+}
 
 // Best-effort Supabase reads for the core tables (001 schema). Any failure -> demo.
 export async function loadFromSupabase(): Promise<DB | null> {
@@ -22,7 +70,16 @@ export async function loadFromSupabase(): Promise<DB | null> {
       supabase.from("admissions").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("batches").select("*"),
     ]);
-    if (courses.error && teachers.error && students.error) return null;
+    if (courses.error && teachers.error && students.error) {
+      // Every core read failed (e.g. Supabase unreachable / RLS outage).
+      // Report it so the UI shows a clear error instead of silently
+      // keeping demo data. Anon readers (students, logged-out visitors)
+      // can still read courses/teachers, so this does NOT fire for them
+      // when only the staff-only tables are unreadable — those tables are
+      // simply not readable by design for anon.
+      reportLiveError("লাইভ ডেটা লোড হয়নি — ইন্টারনেট / Supabase সংযোগ দেখুন। দেখানো তথ্য পুরনো বা ডেমো হতে পারে।");
+      return null;
+    }
     const d = getDB();
     if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, lecture_sheets: c.lecture_sheets != null ? Number(c.lecture_sheets) : undefined, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
     if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
@@ -130,8 +187,25 @@ export async function loadFromSupabase(): Promise<DB | null> {
       const rt = await supabase.from("routines").select("*").limit(500);
       if (!rt.error && rt.data?.length) d.classRoutines = rt.data.map(mapRoutine);
     }
-    setDB(d); return d;
-  } catch { return null; }
+    // Overlay, don't overwrite: another effect may have replaced the cache
+    // while this long load was running (e.g. the quiz-attempts fetch on
+    // Results/Leaderboard). A blind setDB(d) would silently drop its rows.
+    // Only the arrays this load owns are overlaid; everything else
+    // (attempts, notices, exams, ...) keeps the current cache's values.
+    const current = getDB();
+    if (current !== d) {
+      const owned = ["courses", "teachers", "students", "admissions", "batches", "attendance", "quizzes", "questionBank", "academicYears", "enrollments", "payments", "fees", "expenses", "settings", "teacherClassRecords", "teacherPayments", "courseCustomFields", "classRoutines"] as const;
+      const merged: any = { ...current };
+      owned.forEach((k) => { merged[k] = (d as any)[k]; });
+      setDB(merged);
+    } else {
+      setDB(d);
+    }
+    clearLiveError(); return getDB();
+  } catch {
+    reportLiveError("লাইভ ডেটা লোড হয়নি — ইন্টারনেট / Supabase সংযোগ দেখুন। দেখানো তথ্য পুরনো বা ডেমো হতে পারে।");
+    return null;
+  }
 }
 
 export async function submitAdmissionRPC(payload: any): Promise<string | null> {
@@ -283,6 +357,35 @@ export function quizEligibility(db: DB, quiz: Quiz, session: Session | null, rol
   return { ok: true, reason: "" };
 }
 
+// ---- Quiz visibility (list / next-quiz) vs eligibility (take now) ---------
+// quizEligibility() answers "can the student START this quiz right now?"
+// (window open, attempts left). The quiz LIST and the next-quiz card must
+// NOT use it: an upcoming quiz (e.g. Saturday 10:00, today is Wednesday)
+// is not startable yet, but it must still be VISIBLE as "আসন্ন" —
+// otherwise students never learn a quiz is coming. Visibility rules:
+//   - staff: everything; logged-out: nothing;
+//   - inactive quizzes are hidden;
+//   - ended quizzes are hidden from the list (they live on Results);
+//   - a quiz with batch_id set is only for that batch; batch_id NULL
+//     means EVERY batch (the 2026-12-12 sample quiz is batch-less on
+//     purpose — the old code treated it as matching nobody);
+//   - an already-attempted quiz stays visible so the result stays reachable.
+export function quizVisibleToStudent(db: DB, quiz: Quiz, session: Session | null, roles: string[], studentSession?: StudentSession | null): { ok: boolean; reason: string } {
+  const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
+  if (staff) return { ok: true, reason: "" };
+  if (!session && !studentSession) return { ok: false, reason: "এই কুইজ দিতে লগইন করুন।" };
+  if (quiz.is_active === false) return { ok: false, reason: "কুইজটি এখন সক্রিয় নয়।" };
+  if (quizStatus(quiz) === "ended") return { ok: false, reason: "কুইজের সময় শেষ হয়ে গেছে।" };
+  const student = findStudentByIdentity(db, session, studentSession);
+  if (!student || student.status !== "active") return { ok: false, reason: "আপনার ভর্তি তথ্য পাওয়া যায়নি — এই কুইজটি আপনার জন্য নয়।" };
+  if (quiz.batch_id) {
+    const enrolled = db.enrollments.some((e) => e.student_id === student.id && e.batch_id === quiz.batch_id && e.status === "active")
+      || (student.batch_id === quiz.batch_id);
+    if (!enrolled) return { ok: false, reason: "এই কুইজটি আপনার ব্যাচের জন্য নয়।" };
+  }
+  return { ok: true, reason: "" };
+}
+
 export async function saveAttemptToSupabase(attempt: any, answers: number[]): Promise<boolean> {
   if (!isConfigured || !supabase) return false;
   try {
@@ -299,6 +402,25 @@ export async function saveAttemptToSupabase(attempt: any, answers: number[]): Pr
 // null/false on any failure (never throws) so callers can use demo fallback.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (id: string) => UUID_RE.test(id);
+
+// ---- Activity log (migration 015) ------------------------------------------
+// Append-only log via the SECURITY DEFINER log_activity() RPC (the caller
+// never supplies an actor id — it always comes from auth.uid() server
+// side). Fire-and-forget: logging must NEVER break the mutation it
+// records, so every failure is swallowed. Callers pass a short detail
+// object (never passwords or secrets). Non-UUID ids (demo rows) are sent
+// as null because the RPC's entity_id is uuid-typed.
+export async function logActivity(action: string, entity: string, entityId: string | null, details?: Record<string, unknown>): Promise<void> {
+  if (!isConfigured || !supabase) return;
+  try {
+    await supabase.rpc("log_activity", {
+      p_action: action,
+      p_entity: entity,
+      p_entity_id: entityId && UUID_RE.test(entityId) ? entityId : null,
+      p_details: details ?? {},
+    });
+  } catch { /* logging never breaks the mutation */ }
+}
 
 export async function saveTeacherToSupabase(teacher: Teacher): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
@@ -512,7 +634,13 @@ export function routineConflicts(routines: ClassRoutine[], candidate: ClassRouti
 }
 
 export function leaderboard(db: DB, batchId = "", date = "", quizId = "") {
-  const list = db.attempts.filter((a) => (!batchId || a.batch_id === batchId) && (!date || a.date === date) && (!quizId || a.quiz_id === quizId));
+  // Only aggregate attempts whose quiz still exists. Old daily-quiz-era
+  // attempt rows point at quizzes that no longer exist (and the demo seed
+  // has attempts for demo quizzes q1/q2); counting them inflates the
+  // "all quizzes" total with students who never took a live quiz. The
+  // rows are NOT deleted — they are simply excluded from the ranking.
+  const liveQuizIds = new Set(db.quizzes.map((q) => q.id));
+  const list = db.attempts.filter((a) => liveQuizIds.has(a.quiz_id) && (!batchId || a.batch_id === batchId) && (!date || a.date === date) && (!quizId || a.quiz_id === quizId));
   const byStudent = new Map<string, { name: string; score: number; correct: number; total: number; count: number; batch_id: string }>();
   for (const a of list) {
     const cur = byStudent.get(a.student_id) || { name: a.student_name, score: 0, correct: 0, total: 0, count: 0, batch_id: a.batch_id };
@@ -565,10 +693,12 @@ export function nextScheduledQuiz(
     })
     .filter((q) => {
       // Public / staff view: no eligibility filter. A logged-in student
-      // only sees a next quiz they are actually eligible for.
+      // only sees a next quiz that is VISIBLE to them (live or upcoming,
+      // right batch) — NOT only quizzes they can start this second
+      // (quizEligibility would hide every upcoming quiz).
       if (!session && !studentSession) return true;
       if (roles.some((r) => ["super_admin", "admin", "teacher"].includes(r))) return true;
-      return quizEligibility(db, q, session, roles, studentSession).ok;
+      return quizVisibleToStudent(db, q, session, roles, studentSession).ok;
     })
     .sort((a, b) => quizStartsAt(a) - quizStartsAt(b));
   return list[0] || null;
@@ -590,16 +720,46 @@ export interface StudentSession {
   registration_no: string; // roll number, e.g. REG-2026-001
   batch_id: string;
   logged_in_at: string;
+  // Roll sessions expire 24h after login (production hardening): a
+  // stolen/forgotten session on a shared device stops working on its own.
+  expires_at: string;
 }
 
 const STUDENT_KEY = "ccms_student_session_v1";
+export const STUDENT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function loadStudentSession(): StudentSession | null {
   try {
     const raw = localStorage.getItem(STUDENT_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as StudentSession;
-    return s && s.id && s.registration_no ? s : null;
+    if (!s || !s.id || !s.registration_no) return null;
+    // Sessions saved before expires_at existed get one grace period from
+    // now (they were created by a verified login at most hours ago);
+    // sessions past their expiry are dropped and force a fresh login.
+    if (!s.expires_at) {
+      s.expires_at = new Date(Date.now() + STUDENT_SESSION_TTL_MS).toISOString();
+      try { localStorage.setItem(STUDENT_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+    }
+    if (new Date(s.expires_at).getTime() <= Date.now()) {
+      try { localStorage.removeItem(STUDENT_KEY); } catch { /* ignore */ }
+      return null;
+    }
+    return s;
+  } catch { return null; }
+}
+
+/** Revalidate a roll session against the server (migration 025
+ *  validate_student_session): true = the student still exists and is
+ *  active; false = the session must end. Returns null when the check
+ *  itself could not run (RPC missing / offline) — callers treat that as
+ *  "unknown", NOT as a reason to log the student out. */
+export async function validateStudentSession(studentId: string): Promise<boolean | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("validate_student_session", { p_student_id: studentId });
+    if (error) return null;
+    return data === true;
   } catch { return null; }
 }
 
@@ -644,6 +804,7 @@ export async function studentLogin(roll: string, password: string): Promise<Stud
           id: String(r.student_id), student_id: String(r.student_code || r.student_id),
           full_name: String(r.full_name || ""), registration_no: String(r.registration_no || cleanRoll),
           batch_id: String(r.batch_id || ""), logged_in_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + STUDENT_SESSION_TTL_MS).toISOString(),
         },
       };
     } catch (e: any) { return { ok: false, error: e?.message || "লগইন করা যায়নি।" }; }
@@ -661,6 +822,7 @@ export async function studentLogin(roll: string, password: string): Promise<Stud
       id: s.id, student_id: s.student_id, full_name: s.full_name,
       registration_no: s.registration_no || s.student_id,
       batch_id: s.batch_id || "", logged_in_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + STUDENT_SESSION_TTL_MS).toISOString(),
     },
   };
 }
@@ -739,10 +901,16 @@ export async function submitQuizAttemptSecureForStudent(quizId: string, studentI
  *  limits at submit time — this changes no server-side check. */
 export function findStudentByIdentity(db: DB, session: Session | null, studentSession?: StudentSession | null): Student | undefined {
   if (studentSession) {
+    // A verified roll-number session is authoritative by its student id
+    // (UUID). NEVER fall back to matching by roll/student_id against the
+    // local DB: when the client reads as anon, the students table is not
+    // readable, so the local list is demo/cached data — and the demo seed
+    // reuses STU-2026-00001, the same code as the first real student
+    // (Khalid). Matching by code returned the WRONG (demo) student and
+    // his fees/routine/results. If no row matches the exact id, synthesize
+    // the identity from the verified session instead.
     const byId = db.students.find((s) => s.id === studentSession.id);
     if (byId) return byId;
-    const byRoll = db.students.find((s) => (s.registration_no || "").toUpperCase() === studentSession.registration_no.toUpperCase() || s.student_id === studentSession.student_id);
-    if (byRoll) return byRoll;
     return {
       id: studentSession.id, student_id: studentSession.student_id,
       full_name: studentSession.full_name, mobile: "", email: "",

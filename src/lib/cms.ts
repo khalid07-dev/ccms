@@ -2,7 +2,15 @@
 // Supabase-first, localStorage fallback — every function never throws, so the
 // public homepage and the CMS admin keep working even before migration 011
 // is applied or when Supabase is not configured.
+//
+// PRODUCTION HARDENING: the localStorage fallback is ONLY for demo mode
+// (Supabase not configured). In live mode a failed Supabase write THROWS
+// instead of silently saving to localStorage — the old behaviour made a
+// CMS save look successful while the row never reached the server (that
+// is how published testimonials could "exist" in the admin yet never
+// appear on the homepage). Callers (CMS.tsx) catch and show the error.
 import { supabase, isConfigured } from "./supabase";
+import { reportLiveError } from "./liveStatus";
 
 export type WebsiteContent = {
   id: string;
@@ -96,26 +104,42 @@ export async function loadCMSContents(): Promise<WebsiteContent[]> {
         .order("section", { ascending: true })
         .order("sort_order", { ascending: true });
       if (!error && data) return sortContents(data.map((r) => rowToContent(r as Record<string, unknown>)));
+      if (error) reportLiveError("ওয়েবসাইট কনটেন্ট লোড হয়নি — Supabase সংযোগ দেখুন।");
     } catch {
-      // Table missing / network down — fall through to localStorage.
+      reportLiveError("ওয়েবসাইট কনটেন্ট লোড হয়নি — Supabase সংযোগ দেখুন।");
     }
   }
   return sortContents(readLocal<WebsiteContent>(CONTENTS_KEY));
 }
 
 export async function loadTestimonials(): Promise<Testimonial[]> {
+  const { rows } = await loadTestimonialsWithStatus();
+  return rows;
+}
+
+// Homepage variant: distinguishes "loaded, none published" (show the
+// sample fallback) from "load failed" (show an error, NEVER samples —
+// samples would hide the fact that real testimonials may exist but
+// could not be read). The failure is also reported to the live-error
+// banner. Demo mode (not configured) returns the local list with no
+// error, as before.
+export async function loadTestimonialsWithStatus(): Promise<{ rows: Testimonial[]; error: string | null }> {
   if (isConfigured && supabase) {
     try {
       const { data, error } = await supabase
         .from("testimonials")
         .select("*")
         .order("created_at", { ascending: false });
-      if (!error && data) return data.map((r) => rowToTestimonial(r as Record<string, unknown>));
-    } catch {
-      // Table missing / network down — fall through to localStorage.
+      if (!error && data) return { rows: data.map((r) => rowToTestimonial(r as Record<string, unknown>)), error: null };
+      const msg = error?.message || "মতামত লোড হয়নি";
+      reportLiveError("মতামত লোড হয়নি — Supabase সংযোগ দেখুন।");
+      return { rows: [], error: msg };
+    } catch (e: any) {
+      reportLiveError("মতামত লোড হয়নি — Supabase সংযোগ দেখুন।");
+      return { rows: [], error: e?.message || "মতামত লোড হয়নি" };
     }
   }
-  return readLocal<Testimonial>(TESTIMONIALS_KEY);
+  return { rows: readLocal<Testimonial>(TESTIMONIALS_KEY), error: null };
 }
 
 type ContentInput = Omit<WebsiteContent, "id"> & { id?: string };
@@ -137,8 +161,12 @@ export async function saveCMSContent(item: ContentInput): Promise<WebsiteContent
         ? await supabase.from("website_contents").update(payload).eq("id", item.id).select().single()
         : await supabase.from("website_contents").insert(payload).select().single();
       if (!res.error && res.data) return rowToContent(res.data as Record<string, unknown>);
-    } catch {
-      // Supabase failed — fall through to localStorage.
+      // Live mode: the save FAILED — throw so the CMS shows the real
+      // error instead of silently keeping a local-only copy.
+      throw new Error(res.error?.message || "Supabase-এ সংরক্ষণ হয়নি");
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      throw new Error("Supabase-এ সংরক্ষণ হয়নি");
     }
   }
   const items = readLocal<WebsiteContent>(CONTENTS_KEY);
@@ -154,8 +182,10 @@ export async function deleteCMSContent(id: string): Promise<void> {
     try {
       const { error } = await supabase.from("website_contents").delete().eq("id", id);
       if (!error) return;
-    } catch {
-      // Fall through to localStorage.
+      throw new Error(error.message || "Supabase থেকে মুছা যায়নি");
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      throw new Error("Supabase থেকে মুছা যায়নি");
     }
   }
   writeLocal(CONTENTS_KEY, readLocal<WebsiteContent>(CONTENTS_KEY).filter((c) => c.id !== id));
@@ -181,8 +211,13 @@ export async function saveTestimonial(item: TestimonialInput): Promise<Testimoni
         ? await supabase.from("testimonials").update(payload).eq("id", item.id).select().single()
         : await supabase.from("testimonials").insert(payload).select().single();
       if (!res.error && res.data) return rowToTestimonial(res.data as Record<string, unknown>);
-    } catch {
-      // Supabase failed — fall through to localStorage.
+      // Live mode: the save FAILED — throw so the CMS shows the real
+      // error instead of silently keeping a local-only copy that the
+      // homepage never sees.
+      throw new Error(res.error?.message || "Supabase-এ সংরক্ষণ হয়নি");
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      throw new Error("Supabase-এ সংরক্ষণ হয়নি");
     }
   }
   const items = readLocal<Testimonial>(TESTIMONIALS_KEY);
@@ -198,8 +233,10 @@ export async function deleteTestimonial(id: string): Promise<void> {
     try {
       const { error } = await supabase.from("testimonials").delete().eq("id", id);
       if (!error) return;
-    } catch {
-      // Fall through to localStorage.
+      throw new Error(error.message || "Supabase থেকে মুছা যায়নি");
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      throw new Error("Supabase থেকে মুছা যায়নি");
     }
   }
   writeLocal(TESTIMONIALS_KEY, readLocal<Testimonial>(TESTIMONIALS_KEY).filter((t) => t.id !== id));

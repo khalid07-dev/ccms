@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { LangProvider } from "./contexts/LangContext";
-import Layout from "./components/Layout";
+import Layout, { isStaffRole } from "./components/Layout";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -33,12 +33,18 @@ import QuestionBank from "./pages/QuestionBank";
 import QuizResults from "./pages/QuizResults";
 
 // Staff-only routes: a roll-number student session is sent back to the
-// student dashboard instead of ever seeing a staff page. (The Layout nav
-// already hides these links; this is the route-level enforcement.)
+// student dashboard instead of ever seeing a staff page, AND a Supabase
+// user without a staff role (super_admin / admin / accountant / teacher —
+// e.g. someone who self-signed-up before signup was removed, or a
+// student/guardian-role account) is sent back too. Previously only the
+// roll-student check existed, so any logged-in auth user could open
+// /teachers and read salary data. (The Layout nav already hides these
+// links; this is the route-level enforcement.)
 function StaffOnly({ children }: { children: React.ReactElement }) {
-  const { isStudentSession, loading } = useAuth();
+  const { isStudentSession, roles, loading } = useAuth();
   if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">লোড হচ্ছে…</div>;
   if (isStudentSession) return <Navigate to="/dashboard" replace />;
+  if (!isStaffRole(roles)) return <Navigate to="/dashboard" replace />;
   return children;
 }
 

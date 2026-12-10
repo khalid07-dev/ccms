@@ -17,10 +17,14 @@ export default function QuizLeaderboard() {
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   // Leaderboard must rank REAL server attempts, not demo seed data.
   // Supabase quiz_attempts are NOT loaded by loadFromSupabase, so fetch
-  // them here (same merge as QuizResults). RLS limits non-staff to their
-  // own attempts; staff see all. A roll-number student (no auth session)
-  // cannot read this table as anon, so their rows stay local-only until a
-  // server-side "my results" RPC exists — see the QA report.
+  // them here and REPLACE the display list (never merge — the demo seed
+  // attempts and old daily-quiz-era rows pointing at deleted quizzes
+  // inflated the "all quizzes" total). No rows are deleted; orphans are
+  // excluded by leaderboard() (it only aggregates attempts whose quiz
+  // still exists). RLS limits non-staff to their own attempts; staff see
+  // all. A roll-number student (no auth session) cannot read this table
+  // as anon, so their rows stay local-only until a server-side "my
+  // results" RPC exists — see the QA report.
   useEffect(() => {
     if (!isConfigured || !supabase || (!session && !student)) return;
     let cancelled = false;
@@ -30,18 +34,17 @@ export default function QuizLeaderboard() {
       const { data, error } = await q;
       if (cancelled || error || !data) return;
       const base = getDB();
-      const byId = new Map(base.attempts.map((a) => [a.id, a]));
-      for (const r of data as any[]) {
+      const serverAttempts = (data as any[]).map((r) => {
         const st = base.students.find((s) => s.id === r.student_id);
-        byId.set(String(r.id), {
+        return {
           id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "",
           student_name: st?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী",
           batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10),
           score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0),
           correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0),
-        });
-      }
-      if (!cancelled) setDb({ ...base, attempts: [...byId.values()] });
+        };
+      });
+      if (!cancelled) setDb((prev) => ({ ...prev, attempts: serverAttempts }));
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

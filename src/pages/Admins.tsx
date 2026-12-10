@@ -9,8 +9,8 @@ import {
 } from "../lib/permissions";
 import { Card, Badge, Empty, inputCls, btnPrimary, btnGhost } from "../components/ui";
 
-const NO_ACCOUNT_MSG_BN = "oi email e age site e account khulte hobe — age oi email diye sign up korte bolun, tarpor admin banan.";
-const NO_ACCOUNT_MSG_EN = "No account exists for that email yet — ask them to sign up on the site first, then make them an admin.";
+const NO_ACCOUNT_MSG_BN = "oi email e ekhono kono auth account nei. Supabase Dashboard -> Authentication -> Add user theke oi email er account khulun (ar Dashboard -> Authentication -> Settings e sign-up bondho rakhun), tarpor ekhane admin banan.";
+const NO_ACCOUNT_MSG_EN = "No auth account exists for that email yet. Create it in the Supabase Dashboard (Authentication -> Add user, with sign-ups disabled in Authentication -> Settings), then make them an admin here.";
 
 export default function Admins() {
   const { session, roles, loading, isSuperAdmin, perms } = useAuth();

@@ -5,7 +5,8 @@ import { Users, BookOpen, UserPlus, Wallet, Trophy, ClipboardCheck } from "lucid
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, leaderboard, quizEligibility, quizStatus, nextScheduledQuiz, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, leaderboard, quizStatus, nextScheduledQuiz, findStudentByIdentity, formatDhakaTime, type DB } from "../lib/store";
+import { studentLedger } from "../lib/finance";
 import { supabase, isConfigured } from "../lib/supabase";
 import { gradeFor } from "./Exams";
 import { bdt, bnNum, todayISO, type Exam } from "../lib/demo";
@@ -17,14 +18,37 @@ export default function Dashboard() {
   const [db, setDb] = useState<DB>(getDB());
   const [dashNotices, setDashNotices] = useState<{ title: string; body: string; date: string; attachment_url?: string; attachment_name?: string }[]>([]);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
-  // Latest notices for the student dashboard (best-effort Supabase read;
-  // falls back to the demo list when Supabase is unavailable).
+  // Latest notices for the student dashboard. Published + not-expired
+  // only; students additionally see only general notices and notices for
+  // their own batch/course/student (the Notices page is the full board).
+  // The query selects the scope columns so the filter can run client-side.
   useEffect(() => {
     if (!isConfigured || !supabase) { setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date, attachment_url: n.attachment_url, attachment_name: n.attachment_name }))); return; }
-    supabase.from("notices").select("title, body, created_at, attachment_url, attachment_name").order("created_at", { ascending: false }).limit(5)
+    supabase.from("notices").select("title, body, created_at, attachment_url, attachment_name, scope, batch_id, course_id, student_id, is_published, publish_date, expiry_date").order("created_at", { ascending: false }).limit(20)
       .then(({ data, error }) => {
-        if (!error && data) setDashNotices(data.map((r: any) => ({ title: r.title, body: r.body || "", date: (r.created_at || "").slice(0, 10), attachment_url: r.attachment_url || undefined, attachment_name: r.attachment_name || undefined })));
-        else setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date, attachment_url: n.attachment_url, attachment_name: n.attachment_name })));
+        if (error || !data) { setDashNotices(getDB().notices.map((n) => ({ title: n.title, body: n.body, date: n.date, attachment_url: n.attachment_url, attachment_name: n.attachment_name }))); return; }
+        const today = todayISO();
+        let rows = (data as any[]).filter((r) => r.is_published !== false && (!r.expiry_date || r.expiry_date >= today) && (!r.publish_date || r.publish_date <= today));
+        if (isStudentSession && student) {
+          const d = getDB();
+          const me = findStudentByIdentity(d, session, student);
+          const batchIds = new Set<string>([student.batch_id].filter(Boolean) as string[]);
+          const courseIds = new Set<string>();
+          if (me) {
+            (d.enrollments || []).filter((e) => e.student_id === me.id && e.status === "active").forEach((e) => { batchIds.add(e.batch_id); courseIds.add(e.course_id); });
+            const b = d.batches.find((x) => x.id === me.batch_id);
+            if (b) courseIds.add(b.course_id);
+          }
+          rows = rows.filter((r) => {
+            const sc = r.scope || "general";
+            if (sc === "general") return true;
+            if (sc === "batch") return !!r.batch_id && batchIds.has(r.batch_id);
+            if (sc === "course") return !!r.course_id && courseIds.has(r.course_id);
+            if (sc === "student") return !!r.student_id && r.student_id === me?.id;
+            return false;
+          });
+        }
+        setDashNotices(rows.slice(0, 5).map((r: any) => ({ title: r.title, body: r.body || "", date: (r.created_at || "").slice(0, 10), attachment_url: r.attachment_url || undefined, attachment_name: r.attachment_name || undefined })));
       });
   }, []);
   if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">লোড হচ্ছে...</div>;
@@ -51,11 +75,14 @@ export default function Dashboard() {
     batchIds.forEach((bid) => { const b = db.batches.find((x) => x.id === bid); if (b) courseIds.add(b.course_id); });
     const myPayments = db.payments.filter((p) => p.student_id === s!.id);
     const paid = myPayments.reduce((a, p) => a + p.amount, 0);
-    const due = [...courseIds].reduce((a, cid) => {
-      const fee = (db.fees || []).filter((f) => f.course_id === cid).reduce((x, f) => x + f.amount, 0);
-      const course = db.courses.find((c) => c.id === cid);
-      return a + (fee || (course ? (course.discounted_fee ?? course.fee) : 0));
-    }, 0);
+    // ONE source of truth with the admin Fees page: studentLedger
+    // (course fee structures + admission fee, minus confirmed payments).
+    // The old inline formula omitted the admission fee, so the student
+    // dashboard showed ৳1,000 due while Fees showed ৳6,000 (finding D).
+    // studentLedger takes the student object so it also works for the
+    // synthesized identity of a roll-number login (no db row as anon).
+    const ledger = studentLedger(db, s!);
+    const due = ledger ? ledger.totalFee : 0;
     const att = db.attendance.filter((a) => a.student_id === s!.id);
     const attPct = att.length ? Math.round((att.filter((a) => a.status !== "absent").length / att.length) * 100) : 0;
     const attempts = db.attempts.filter((a) => a.student_id === s!.id).length;
@@ -92,9 +119,10 @@ export default function Dashboard() {
     .sort((a, b) => (b.e!.date || "").localeCompare(a.e!.date || ""))
     .slice(0, 5);
   // Students only see quizzes they are actually eligible for.
-  const nextQuizShown = !nextQuiz ? null
-    : studentOnly && !quizEligibility(db, nextQuiz, session, roles, student).ok ? null
-    : nextQuiz;
+  // nextScheduledQuiz already filters by visibility for students (live
+  // or upcoming, right batch) — no extra eligibility gate here, or
+  // upcoming quizzes would be hidden again (finding A).
+  const nextQuizShown = nextQuiz;
   // My latest quiz attempt (own results) — links to the dedicated results page.
   const myLatestAttempt = own
     ? db.attempts.filter((a) => a.student_id === own.student.id).sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0]
@@ -136,7 +164,16 @@ export default function Dashboard() {
     db.students.forEach((s) => { const y = s.admission_year ? String(s.admission_year) : t("অজানা", "Unknown"); m.set(y, (m.get(y) || 0) + 1); });
     return [...m.entries()].sort((a, b) => Number(b[0]) - Number(a[0]));
   })();
-  const batchCounts = db.batches.map((b) => ({ name: b.name, count: db.students.filter((s) => s.batch_id === b.id).length }));
+  // Per-batch student counts, derived from the SAME source as the
+  // Batches page: student_enrollments (+ legacy students.batch_id).
+  // Counting students by s.batch_id alone showed 0 everywhere, because
+  // live students have no batch_id (finding F).
+  const batchCounts = db.batches.map((b) => {
+    const ids = new Set<string>();
+    db.students.forEach((s) => { if (s.batch_id === b.id) ids.add(s.id); });
+    (db.enrollments || []).forEach((e) => { if (e.batch_id === b.id) ids.add(e.student_id); });
+    return { name: b.name, count: ids.size };
+  });
   const maxYear = Math.max(1, ...yearCounts.map(([, c]) => c));
   const maxBatch = Math.max(1, ...batchCounts.map((b) => b.count));
   const studentStats = [
@@ -264,7 +301,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-between py-2 border-b last:border-0">
               <div>
                 <p className="font-medium">{nextQuizShown.title}</p>
-                <p className="text-xs text-slate-500">{quizStatus(nextQuizShown) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now — you can take it") : `${t("তারিখ:", "Date:")} ${nextQuizShown.date}${nextQuizShown.start_at ? ` · ${nextQuizShown.start_at.slice(11, 16)}` : ""}${nextQuizShown.end_at ? `–${nextQuizShown.end_at.slice(11, 16)}` : ""}`}</p>
+                <p className="text-xs text-slate-500">{quizStatus(nextQuizShown) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now — you can take it") : `${t("তারিখ:", "Date:")} ${nextQuizShown.date}${nextQuizShown.start_at ? ` · ${formatDhakaTime(nextQuizShown.start_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""}${nextQuizShown.end_at ? `–${formatDhakaTime(nextQuizShown.end_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""}`}</p>
                 <p className="text-xs text-slate-500">{nextQuizShown.subject} · {bnNum(nextQuizShown.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(nextQuizShown.time_limit_min, lang)} {t("মিনিট", "min")}</p>
               </div>
               <Link to={`/quiz/${nextQuizShown.id}`} className="bg-navy text-white px-3 py-1.5 rounded-lg text-sm whitespace-nowrap">{t("কুইজ দেখুন", "View quiz")}</Link>

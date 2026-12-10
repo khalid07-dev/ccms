@@ -11,9 +11,12 @@ export default function Login() {
   //   - স্টুডেন্ট লগইন: admitted students only — roll number + password.
   //     Students can NOT sign up here: they get their roll + temp password
   //     only after their admission is approved by an admin.
+  // Public signup is REMOVED (production hardening): anyone could
+  // self-register a staff login before. Staff accounts are created ONLY
+  // by the super_admin — in the Supabase Dashboard (Authentication ->
+  // Add user) with sign-ups disabled there, then given a role on the
+  // Admins page. There is no self-registration path left in the app.
   const [tab, setTab] = useState<"admin" | "student">("admin");
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [roll, setRoll] = useState("");
@@ -29,14 +32,8 @@ export default function Login() {
     setMsg(null);
     if (password.length < 8) return setMsg({ ok: false, text: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।" });
     setBusy(true);
-    if (mode === "login") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setMsg({ ok: false, text: "ইমেইল বা পাসওয়ার্ড ভুল। (" + error.message + ")" });
-    } else {
-      const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } });
-      if (error) setMsg({ ok: false, text: error.message });
-      else if (!data.session) setMsg({ ok: true, text: "আপনার ইমেইলে একটি কনফার্মেশন লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে তারপর লগইন করুন।" });
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) setMsg({ ok: false, text: "ইমেইল বা পাসওয়ার্ড ভুল। (" + error.message + ")" });
     setBusy(false);
   }
 
@@ -67,16 +64,13 @@ export default function Login() {
             </div>
             {tab === "admin" ? (
               <form onSubmit={submitAdmin} className="space-y-4">
-                <h1 className="text-2xl font-bold text-navy">{mode === "login" ? "অ্যাডমিন লগইন" : "নতুন অ্যাকাউন্ট"}</h1>
+                <h1 className="text-2xl font-bold text-navy">অ্যাডমিন লগইন</h1>
                 <p className="text-sm text-slate-500">শিক্ষক ও অফিসের স্টাফদের জন্য — ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।</p>
-                {mode === "signup" && <input className={input} placeholder="আপনার নাম" value={name} onChange={(e) => setName(e.target.value)} required />}
                 <input className={input} type="email" placeholder="ইমেইল" value={email} onChange={(e) => setEmail(e.target.value)} required />
                 <input className={input} type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)" value={password} onChange={(e) => setPassword(e.target.value)} required />
                 {msg && <p className={"text-sm " + (msg.ok ? "text-emerald" : "text-red-600")}>{msg.text}</p>}
-                <button disabled={busy} className="w-full bg-navy text-white py-2.5 rounded-lg font-semibold disabled:opacity-60">{busy ? "অপেক্ষা করুন..." : mode === "login" ? "লগইন করুন" : "অ্যাকাউন্ট খুলুন"}</button>
-                <button type="button" className="text-sm text-royal" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setMsg(null); }}>
-                  {mode === "login" ? "অ্যাকাউন্ট নেই? নতুন খুলুন" : "আগে থেকেই অ্যাকাউন্ট আছে? লগইন করুন"}
-                </button>
+                <button disabled={busy} className="w-full bg-navy text-white py-2.5 rounded-lg font-semibold disabled:opacity-60">{busy ? "অপেক্ষা করুন..." : "লগইন করুন"}</button>
+                <p className="text-xs text-slate-500">অ্যাকাউন্ট নেই? স্টাফ অ্যাকাউন্ট শুধু সুপার অ্যাডমিনই খুলে দিতে পারেন — অফিসে যোগাযোগ করুন।</p>
               </form>
             ) : (
               <form onSubmit={submitStudent} className="space-y-4">

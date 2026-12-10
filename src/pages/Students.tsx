@@ -3,7 +3,7 @@ import { Navigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, type DB } from "../lib/store";
 import { bdt, bnNum, type Student } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
 
@@ -11,8 +11,13 @@ const PAGE_SIZE = 10;
 type SortKey = "student_id" | "full_name" | "mobile" | "course" | "batch" | "admission_year" | "status";
 
 function courseOf(db: DB, s: Student) {
-  const batch = db.batches.find((b) => b.id === s.batch_id);
+  // Batch membership lives in student_enrollments (students.batch_id is a
+  // legacy column and is empty for live students) — derive it from
+  // enrollments first, falling back to the legacy column. The old code
+  // read only s.batch_id, so the batch column showed "—" for everyone
+  // (finding F) even though the Batches page (enrollments) was right.
   const en = db.enrollments?.find((e) => e.student_id === s.id && e.status === "active");
+  const batch = db.batches.find((b) => b.id === (en?.batch_id || s.batch_id));
   const courseId = batch?.course_id || en?.course_id;
   return { batch, course: db.courses.find((c) => c.id === courseId) };
 }
@@ -116,7 +121,7 @@ export default function Students() {
       .map((s) => ({ s, ...courseOf(db, s) }));
     const val = (r: { s: Student; batch?: { name: string }; course?: { title_bn: string; title_en: string } }, k: SortKey): string | number => {
       switch (k) {
-        case "student_id": return r.s.student_id;
+        case "student_id": return displayStudentId(r.s);
         case "full_name": return r.s.full_name;
         case "mobile": return r.s.mobile;
         case "course": return lang === "bn" ? r.course?.title_bn || "" : r.course?.title_en || "";
@@ -348,8 +353,8 @@ export default function Students() {
             <tbody>
               {pageRows.map(({ s, batch, course }) => (
                 <tr key={s.id} className="border-t hover:bg-slate-50">
-                  <td className="px-4 py-3 whitespace-nowrap font-medium">{s.student_id}</td>
-                  <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="font-semibold text-navy hover:text-royal">{s.full_name}</Link>{s.registration_no ? <span className="block text-xs text-slate-400">{s.registration_no}</span> : null}</td>
+                  <td className="px-4 py-3 whitespace-nowrap font-medium">{displayStudentId(s)}</td>
+                  <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="font-semibold text-navy hover:text-royal">{s.full_name}</Link>{displayStudentId(s) !== s.student_id ? <span className="block text-xs text-slate-400">{s.student_id}</span> : null}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{s.mobile}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{course ? (lang === "bn" ? course.title_bn : course.title_en) : "—"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{batch?.name || "—"}</td>

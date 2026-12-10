@@ -16,9 +16,14 @@ export default function QuizResults() {
   const [sbLoaded, setSbLoaded] = useState(false);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   // Supabase quiz_attempts are NOT loaded by loadFromSupabase; fetch them
-  // best-effort here and merge into the display (demo db.attempts otherwise).
-  // A roll-number student session has no auth user, so its attempts are
-  // fetched by student_id instead of user_id.
+  // best-effort here and REPLACE the display list with them (demo
+  // db.attempts otherwise). A roll-number student session has no auth
+  // user, so its attempts are fetched by student_id instead of user_id.
+  // REPLACE, never merge: the demo seed attempts (qa1-qa3, for demo
+  // quizzes q1/q2, dated the day the seed was generated) otherwise
+  // pollute the totals, and old daily-quiz-era rows point at quizzes
+  // that no longer exist. No rows are deleted — orphans are just excluded
+  // from display (see the quiz-exists filter in `visible` below).
   useEffect(() => {
     if (!isConfigured || !supabase || (!session && !student)) return;
     let cancelled = false;
@@ -28,18 +33,17 @@ export default function QuizResults() {
       const { data, error } = await q;
       if (cancelled || error || !data) return;
       const base = getDB();
-      const byId = new Map(base.attempts.map((a) => [a.id, a]));
-      for (const r of data as any[]) {
+      const serverAttempts = (data as any[]).map((r) => {
         const st = base.students.find((s) => s.id === r.student_id);
-        byId.set(String(r.id), {
+        return {
           id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "",
           student_name: st?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী",
           batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10),
           score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0),
           correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0),
-        });
-      }
-      if (!cancelled) { setDb({ ...base, attempts: [...byId.values()] }); setSbLoaded(true); }
+        };
+      });
+      if (!cancelled) { setDb((prev) => ({ ...prev, attempts: serverAttempts })); setSbLoaded(true); }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -50,12 +54,14 @@ export default function QuizResults() {
   // "Me as a student": roll-number session first, then legacy auth matching.
   const me = findStudentByIdentity(db, session, student);
   const myName = me?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || session?.user.email?.split("@")[0] || "";
-  // Students see ONLY their own attempts/results.
+  // Students see ONLY their own attempts/results. Attempts whose quiz no
+  // longer exists are excluded for everyone (old daily-quiz-era rows).
   const visible = useMemo(() => {
-    const all = db.attempts;
+    const liveQuizIds = new Set(db.quizzes.map((q) => q.id));
+    const all = db.attempts.filter((a) => liveQuizIds.has(a.quiz_id));
     if (staff) return all;
     return all.filter((a) => (me && a.student_id === me.id) || (session && a.student_id === session.user.id) || (myName && a.student_name === myName));
-  }, [db.attempts, staff, session?.user.id, me?.id, myName]);
+  }, [db.attempts, db.quizzes, staff, session?.user.id, me?.id, myName]);
   const filtered = visible.filter((a) =>
     (!quizId || a.quiz_id === quizId) &&
     (!studentFilter.trim() || a.student_name.toLowerCase().includes(studentFilter.toLowerCase())));

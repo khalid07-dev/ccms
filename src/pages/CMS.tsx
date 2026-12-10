@@ -146,23 +146,36 @@ function ContentTab({ tab, sections, items, setContents, editing, setEditing, se
   }
   async function save() {
     if (!form.title.trim()) return;
-    const saved = await saveCMSContent({ ...(editing ? { id: editing.id } : {}), ...form, title: form.title.trim() });
-    setContents((prev) => {
-      const next = prev.filter((c) => c.id !== saved.id);
-      next.push(saved);
-      return next;
-    });
-    setEditing(null);
-    setShowForm(false);
-    setMsg(t("সংরক্ষণ হয়েছে।", "Saved."));
+    try {
+      const saved = await saveCMSContent({ ...(editing ? { id: editing.id } : {}), ...form, title: form.title.trim() });
+      setContents((prev) => {
+        const next = prev.filter((c) => c.id !== saved.id);
+        next.push(saved);
+        return next;
+      });
+      setEditing(null);
+      setShowForm(false);
+      setMsg(t("সংরক্ষণ হয়েছে।", "Saved."));
+    } catch (e: any) {
+      setMsg(t("সংরক্ষণ হয়নি: ", "Save failed: ") + (e?.message || ""));
+    }
   }
   async function togglePublish(c: WebsiteContent) {
-    const saved = await saveCMSContent({ ...c, is_published: !c.is_published });
-    setContents((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+    try {
+      const saved = await saveCMSContent({ ...c, is_published: !c.is_published });
+      setContents((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e: any) {
+      setMsg(t("সংরক্ষণ হয়নি: ", "Save failed: ") + (e?.message || ""));
+    }
   }
   async function remove(c: WebsiteContent) {
     if (!window.confirm(t(`"${c.title}" মুছে ফেলবেন?`, `Delete "${c.title}"?`))) return;
-    await deleteCMSContent(c.id);
+    try {
+      await deleteCMSContent(c.id);
+    } catch (e: any) {
+      setMsg(t("মুছা যায়নি: ", "Delete failed: ") + (e?.message || ""));
+      return;
+    }
     setContents((prev) => prev.filter((x) => x.id !== c.id));
     if (editing?.id === c.id) { setEditing(null); setShowForm(false); }
   }
@@ -264,23 +277,36 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
   async function save() {
     if (!form.student_name.trim() || !form.review_text.trim()) return;
     // Rating is no longer edited — keep the old value (or 5 for new rows).
-    const saved = await saveTestimonial({ ...(editing ? { id: editing.id, rating: editing.rating } : { rating: 5 }), ...form, student_name: form.student_name.trim(), review_text: form.review_text.trim() });
-    setTestimonials((prev) => {
-      const next = prev.filter((x) => x.id !== saved.id);
-      next.unshift(saved);
-      return next;
-    });
-    setEditing(null);
-    setShowForm(false);
-    setMsg(t("সংরক্ষণ হয়েছে।", "Saved."));
+    try {
+      const saved = await saveTestimonial({ ...(editing ? { id: editing.id, rating: editing.rating } : { rating: 5 }), ...form, student_name: form.student_name.trim(), review_text: form.review_text.trim() });
+      setTestimonials((prev) => {
+        const next = prev.filter((x) => x.id !== saved.id);
+        next.unshift(saved);
+        return next;
+      });
+      setEditing(null);
+      setShowForm(false);
+      setMsg(t("সংরক্ষণ হয়েছে।", "Saved."));
+    } catch (e: any) {
+      setMsg(t("সংরক্ষণ হয়নি: ", "Save failed: ") + (e?.message || ""));
+    }
   }
   async function togglePublish(x: Testimonial) {
-    const saved = await saveTestimonial({ ...x, is_published: !x.is_published });
-    setTestimonials((prev) => prev.map((y) => (y.id === saved.id ? saved : y)));
+    try {
+      const saved = await saveTestimonial({ ...x, is_published: !x.is_published });
+      setTestimonials((prev) => prev.map((y) => (y.id === saved.id ? saved : y)));
+    } catch (e: any) {
+      setMsg(t("সংরক্ষণ হয়নি: ", "Save failed: ") + (e?.message || ""));
+    }
   }
   async function remove(x: Testimonial) {
     if (!window.confirm(t(`"${x.student_name}"-এর মতামত মুছে ফেলবেন?`, `Delete ${x.student_name}'s testimonial?`))) return;
-    await deleteTestimonial(x.id);
+    try {
+      await deleteTestimonial(x.id);
+    } catch (e: any) {
+      setMsg(t("মুছা যায়নি: ", "Delete failed: ") + (e?.message || ""));
+      return;
+    }
     setTestimonials((prev) => prev.filter((y) => y.id !== x.id));
     if (editing?.id === x.id) { setEditing(null); setShowForm(false); }
   }

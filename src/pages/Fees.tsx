@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, logActivity, displayStudentId, type DB } from "../lib/store";
+import { isConfigured } from "../lib/supabase";
 import { bdt, bnNum, todayISO, type Payment } from "../lib/demo";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
@@ -26,6 +27,7 @@ export default function Fees() {
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
@@ -44,7 +46,7 @@ export default function Fees() {
 
   async function record(e: FormEvent) {
     e.preventDefault(); if (!studentId || !amount) return;
-    setSaving(true);
+    setSaving(true); setMsg("");
     const no = "RCP-" + String(db.payments.length + 1).padStart(4, "0");
     const p: Payment = {
       id: uid(), student_id: studentId, amount: Number(amount), method,
@@ -54,9 +56,21 @@ export default function Fees() {
       total_installments: Math.max(1, Number(instTotal) || 1),
       status,
     };
-    // Supabase first; demo mutate is the fallback (and keeps the UI in sync).
+    // A receipt is proof of payment — it must ONLY be shown after the
+    // payment row is confirmed saved. The old code showed the receipt
+    // even when the Supabase insert failed (and kept a local-only copy),
+    // so a parent could hold a receipt for money the system never
+    // recorded. In live mode a failed save shows an error and no receipt.
     const sbId = await savePaymentToSupabase(p);
-    if (sbId) p.id = sbId;
+    if (!sbId && isConfigured) {
+      setMsg(t("পেমেন্ট সংরক্ষণ হয়নি — রসিদ দেওয়া হয়নি, আবার চেষ্টা করুন।", "Payment was not saved — no receipt issued, please try again."));
+      setSaving(false);
+      return;
+    }
+    if (sbId) {
+      p.id = sbId;
+      void logActivity("create", "payment", sbId, { student_id: studentId, amount: p.amount, method: p.method });
+    }
     mutate((d) => { d.payments.unshift(p); });
     setDb({ ...getDB() }); setReceipt(p);
     setAmount(""); setNote(""); setTxnId(""); setInstNo("1"); setInstTotal("1"); setStatus("paid"); setPayDate(todayISO());
@@ -87,7 +101,7 @@ export default function Fees() {
             if (!l) return null;
             const last = db.payments.filter((p) => p.student_id === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
             return <tr key={s.id} className="border-b last:border-0 hover:bg-slate-50 cursor-pointer" onClick={() => setLedgerId(s.id)}>
-              <td className="py-2">{s.full_name}<br /><span className="text-slate-400 text-xs">{s.student_id}</span></td>
+              <td className="py-2">{s.full_name}<br /><span className="text-slate-400 text-xs">{displayStudentId(s)}</span></td>
               <td className="py-2">{l.course ? (lang === "bn" ? l.course.title_bn : l.course.title_en) : "—"}<br /><span className="text-slate-400 text-xs">{l.batch?.code ?? ""}</span></td>
               <td className="py-2 text-right">{bdt(l.totalFee, lang)}</td>
               <td className="py-2 text-right">{bdt(l.admissionFee, lang)}</td>
@@ -102,7 +116,7 @@ export default function Fees() {
         {!visibleStudents.length && <Empty text={t("কোনো শিক্ষার্থী নেই।", "No students.")} />}
       </Card>
 
-      {ledger && <Card><div className="flex justify-between items-start"><h2 className="font-bold mb-3">{t("লেজার", "Ledger")} — {ledger.student.full_name} ({ledger.student.student_id})</h2><button className={btnGhost} onClick={() => setLedgerId(null)}>✕</button></div>
+      {ledger && <Card><div className="flex justify-between items-start"><h2 className="font-bold mb-3">{t("লেজার", "Ledger")} — {ledger.student.full_name} ({displayStudentId(ledger.student)})</h2><button className={btnGhost} onClick={() => setLedgerId(null)}>✕</button></div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm mb-4">
           <p>{t("কোর্স:", "Course:")} <b>{ledger.course ? (lang === "bn" ? ledger.course.title_bn : ledger.course.title_en) : "—"}</b></p>
           <p>{t("মোট ফি:", "Total fee:")} <b>{bdt(ledger.totalFee, lang)}</b></p>
@@ -123,7 +137,7 @@ export default function Fees() {
           {staff && <Card><h2 className="font-bold mb-3">{t("পেমেন্ট রেকর্ড করুন (হাতে নেওয়া)", "Record a payment (manual)")}</h2>
             <p className="text-xs text-slate-500 mb-3">{t("কোনো অনলাইন গেটওয়ে নেই — নগদ / বিকাশ / নগদ হাতে নিয়ে এখানে রেকর্ড করুন।", "No payment gateway — record cash / bKash / Nagad received by hand.")}</p>
             <form onSubmit={record} className="space-y-3">
-              <select className={inputCls} value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">{t("শিক্ষার্থী বেছে নিন", "Choose a student")}</option>{db.students.map((s) => <option key={s.id} value={s.id}>{s.full_name} ({s.student_id})</option>)}</select>
+              <select className={inputCls} value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">{t("শিক্ষার্থী বেছে নিন", "Choose a student")}</option>{db.students.map((s) => <option key={s.id} value={s.id}>{s.full_name} ({displayStudentId(s)})</option>)}</select>
               <input className={inputCls} type="number" min="1" placeholder={t("টাকার পরিমাণ *", "Amount (BDT) *")} value={amount} onChange={(e) => setAmount(e.target.value)} required />
               <div className="grid grid-cols-2 gap-3">
                 <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value as any)}><option value="cash">{t("নগদ", "Cash")}</option><option value="bKash">bKash</option><option value="Nagad">Nagad</option><option value="bank">{t("ব্যাংক", "Bank")}</option></select>
@@ -138,10 +152,11 @@ export default function Fees() {
                 </select>
               </div>
               <input className={inputCls} placeholder={t("মন্তব্য (যেমন: ১ম কিস্তি)", "Note (e.g. 1st installment)")} value={note} onChange={(e) => setNote(e.target.value)} />
+              {msg && <p className="text-sm text-red-600">{msg}</p>}
               <button className={btnPrimary} disabled={saving}>{saving ? t("সংরক্ষণ হচ্ছে...", "Saving...") : t("রেকর্ড করুন", "Record")}</button>
             </form></Card>}
           <Card><h2 className="font-bold mb-3">{t("বাকি পেমেন্ট", "Due payments")}</h2>
-            {dues.length ? dues.map((d) => <div key={d.student.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>{d.student.full_name} <span className="text-slate-400">({d.student.student_id})</span> <Badge tone={STATUS_TONE[d.status]}>{d.status}</Badge></span><b className="text-red-600">{bdt(d.remaining, lang)}</b></div>) : <Empty text={t("কারো বাকি নেই।", "Nobody owes anything.")} />}
+            {dues.length ? dues.map((d) => <div key={d.student.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>{d.student.full_name} <span className="text-slate-400">({displayStudentId(d.student)})</span> <Badge tone={STATUS_TONE[d.status]}>{d.status}</Badge></span><b className="text-red-600">{bdt(d.remaining, lang)}</b></div>) : <Empty text={t("কারো বাকি নেই।", "Nobody owes anything.")} />}
           </Card>
         </div>
         <div className="space-y-4">

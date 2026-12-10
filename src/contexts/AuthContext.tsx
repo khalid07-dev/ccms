@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
+import { supabase, isConfigured } from "../lib/supabase";
 import { loadAdminPerms, type AdminPerms } from "../lib/permissions";
-import { loadStudentSession, saveStudentSession, studentLogin, type StudentLoginResult, type StudentSession } from "../lib/store";
+import { loadStudentSession, saveStudentSession, studentLogin, validateStudentSession, resetLocalDB, type StudentLoginResult, type StudentSession } from "../lib/store";
 
 export type Role = "super_admin" | "admin" | "accountant" | "teacher" | "student" | "guardian";
 // Two login kinds share this context:
@@ -20,8 +20,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [rolesState, setRolesState] = useState<{ uid: string; roles: Role[] } | null>(null);
   const [perms, setPerms] = useState<AdminPerms | null>(null);
   // Roll-number student session (localStorage; loads synchronously).
+  // loadStudentSession() already drops expired sessions (24h TTL).
   const [student, setStudent] = useState<StudentSession | null>(() => loadStudentSession());
   const isStudentSession = !!student;
+
+  // Revalidate a roll session against the server on load (migration 025):
+  // if the student no longer exists or is no longer active, the session
+  // ends. An inconclusive check (RPC not run yet / offline) keeps the
+  // session — the 24h expiry above is still enforced client-side.
+  useEffect(() => {
+    if (!student) return;
+    let cancelled = false;
+    validateStudentSession(student.id).then((ok) => {
+      if (!cancelled && ok === false) {
+        setStudent(null);
+        saveStudentSession(null);
+      }
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student?.id]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -54,7 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isSuperAdmin = roles.includes("super_admin");
 
   // Admin (non-super_admin) permissions: loaded once roles are known, from
-  // the `admins` table. A missing row means full default perms (see canPerm).
+  // the `admins` table. A missing row means NO permissions (deny-by-default;
+  // see canPerm) — the super_admin must create the row on the Admins page.
   // Super_admins and other roles never need a perms row.
   useEffect(() => {
     if (!rolesReady || !uid) { setPerms(null); return; }
@@ -71,12 +90,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // default — a leftover student session must never survive a logout).
     setStudent(null);
     saveStudentSession(null);
+    // In live mode the local DB cache may hold the previous user's live
+    // rows (loadFromSupabase merges into localStorage). Drop it so the
+    // next login starts from the clean demo seed instead of the previous
+    // session's data — a student must never see a cached admin data set.
+    if (isConfigured) resetLocalDB();
     await supabase?.auth.signOut();
   };
 
   const doStudentLogin = async (roll: string, password: string): Promise<StudentLoginResult> => {
     const r = await studentLogin(roll, password);
     if (r.ok && r.student) {
+      // Same cache hygiene as signOut: never let a student session start
+      // on top of a previous (staff) session's cached live rows.
+      if (isConfigured) resetLocalDB();
       setStudent(r.student);
       saveStudentSession(r.student);
     }
@@ -86,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const studentLogout = () => {
     setStudent(null);
     saveStudentSession(null);
+    if (isConfigured) resetLocalDB();
   };
 
   return <AuthCtx.Provider value={{ session, roles, loading: !ready || !rolesReady, signOut, perms, isSuperAdmin, student, isStudentSession, studentLogin: doStudentLogin, studentLogout }}>{children}</AuthCtx.Provider>;

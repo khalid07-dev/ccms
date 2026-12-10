@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, logActivity, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { todayISO, bnNum } from "../lib/demo";
 import { Card, Empty, Badge, btnPrimary, btnGhost, inputCls } from "../components/ui";
@@ -163,40 +163,56 @@ export default function Attendance() {
   async function save() {
     if (!effectiveBatchId || students.length === 0) return;
     setSaving(true); setNote("");
-    const rows = students.map((s) => ({
-      batch_id: effectiveBatchId, date,
-      student_id: s.id, status: (marks[s.id] as AttStatus) || "present",
-    }));
-    let supabaseOk = false;
+    // Unmarked students are NOT saved at all — never silently "present".
+    // Only students the teacher explicitly marked are upserted (the
+    // attendance table has unique(batch_id, student_id, att_date), so an
+    // upsert touches only those rows; a previously saved row for an
+    // unmarked student stays exactly as it was).
+    const rows = students
+      .filter((s) => marks[s.id] === "present" || marks[s.id] === "absent" || marks[s.id] === "late")
+      .map((s) => ({
+        batch_id: effectiveBatchId, date,
+        student_id: s.id, status: marks[s.id] as AttStatus,
+      }));
+    if (rows.length === 0) {
+      setNote(t("কাউকে চিহ্নিত করা হয়নি — উপস্থিত / অনুপস্থিত / দেরি বেছে নিন, তারপর সংরক্ষণ করুন।", "Nobody is marked yet — choose present / absent / late first, then save."));
+      setSaving(false);
+      return;
+    }
+    // Local mirror of the upsert: replace only the marked students' rows
+    // for this batch+date, keep every other row untouched.
+    const applyLocal = (idsByStudent: Record<string, string>) => {
+      mutate((d) => {
+        rows.forEach((r) => {
+          const j = d.attendance.findIndex((a) => a.batch_id === r.batch_id && a.date === r.date && a.student_id === r.student_id);
+          const rec = { id: idsByStudent[r.student_id] || uid(), ...r };
+          if (j >= 0) d.attendance[j] = rec; else d.attendance.push(rec);
+        });
+      });
+    };
     if (isConfigured && supabase) {
       try {
-        const del = await supabase.from("attendance").delete()
-          .eq("batch_id", effectiveBatchId).eq("att_date", date);
-        if (!del.error) {
-          const ins = await supabase.from("attendance").insert(
-            rows.map((r) => ({
-              batch_id: r.batch_id, student_id: r.student_id,
-              att_date: r.date, status: r.status,
-              marked_by: session?.user.id || null,
-            })),
-          ).select("id");
-          if (!ins.error) {
-            supabaseOk = true;
-            const ids = (ins.data || []).map((x: any) => x.id as string);
-            mutate((d) => {
-              d.attendance = d.attendance.filter((a) => !(a.batch_id === effectiveBatchId && a.date === date));
-              rows.forEach((r, i) => d.attendance.push({ id: ids[i] || uid(), ...r }));
-            });
-          }
-        }
-      } catch { supabaseOk = false; }
-    }
-    if (!supabaseOk) {
-      setNote(t("Supabase-এ সংরক্ষণ হয়নি — উপস্থিতি স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।", "Could not save to Supabase — attendance saved locally (demo) instead."));
-      mutate((d) => {
-        d.attendance = d.attendance.filter((a) => !(a.batch_id === effectiveBatchId && a.date === date));
-        rows.forEach((r) => d.attendance.push({ id: uid(), ...r }));
-      });
+        const up = await supabase.from("attendance").upsert(
+          rows.map((r) => ({
+            batch_id: r.batch_id, student_id: r.student_id,
+            att_date: r.date, status: r.status,
+            marked_by: session?.user.id || null,
+          })),
+          { onConflict: "batch_id,student_id,att_date" },
+        ).select("id, student_id");
+        if (up.error) throw up.error;
+        const idsByStudent: Record<string, string> = {};
+        (up.data || []).forEach((x: any) => { if (x.student_id) idsByStudent[String(x.student_id)] = String(x.id); });
+        applyLocal(idsByStudent);
+        void logActivity("update", "attendance", null, { batch_id: effectiveBatchId, date, marked: rows.length });
+      } catch (e: any) {
+        setNote(t("Supabase-এ সংরক্ষণ হয়নি — উপস্থিতি সংরক্ষিত হয়নি।", "Could not save to Supabase — attendance was not saved.") + (e?.message ? ` (${e.message})` : ""));
+        setSaving(false);
+        return;
+      }
+    } else {
+      applyLocal({});
+      setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     }
     refresh(); setSaving(false);
   }
@@ -238,13 +254,17 @@ export default function Attendance() {
       <Card>
         {students.length ? students.map((s) => {
           const rec = saved.find((a) => a.student_id === s.id);
-          const val = marks[s.id] || rec?.status || "present";
+          // Unmarked = no record yet: show "not marked", NEVER "present".
+          // (The old code defaulted unmarked students to present, which
+          // silently counted absent students as present.)
+          const val = marks[s.id] || rec?.status;
           const st = monthStats.get(s.id) || { present: 0, absent: 0, late: 0, total: 0 };
           const p = pct(st.present, st.total);
           return (
             <div key={s.id} className="flex flex-wrap justify-between items-center gap-2 py-3 border-b last:border-0">
               <span>
                 <b>{s.full_name}</b> <span className="text-slate-400 text-sm">· {s.student_id}</span>
+                {!val && <span className="ml-2 text-xs font-semibold text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">{t("চিহ্নিত নয়", "Not marked")}</span>}
                 <span className="text-sm text-slate-500 block sm:inline sm:ml-2">
                   {t("এই মাসে", "This month")}: {bnNum(st.present, lang)} {t("উপস্থিত", "present")} · {bnNum(st.absent, lang)} {t("অনুপস্থিত", "absent")} · {bnNum(st.late, lang)} {t("দেরি", "late")}
                   {p !== null && <span> · <b>{bnNum(p, lang)}%</b></span>}

@@ -67,10 +67,18 @@ export const DEFAULT_ADMIN_PERMS: AdminPerms = {
   can_admins: true,
 };
 
-// Normalise a raw jsonb permissions value: missing keys fall back to true
-// (an admin created before a key existed keeps access to that area).
+// Normalise a raw jsonb permissions value. DENY BY DEFAULT: a key that is
+// missing from the stored row is denied (false) — an admin created before
+// a key existed does NOT silently keep access to that area; the
+// super_admin must grant it explicitly on the Permissions page.
 export function normalizePerms(raw: unknown): AdminPerms {
-  const out = { ...DEFAULT_ADMIN_PERMS };
+  const out: AdminPerms = {
+    can_students: false, can_teachers: false, can_courses: false,
+    can_fees: false, can_quiz: false, can_content: false,
+    can_routine: false, can_reports: false, can_attendance: false,
+    can_exams: false, can_finance: false, can_settings: false,
+    can_admins: false,
+  };
   if (raw && typeof raw === "object") {
     for (const k of PERM_KEYS) {
       const v = (raw as Record<string, unknown>)[k];
@@ -82,7 +90,9 @@ export function normalizePerms(raw: unknown): AdminPerms {
 
 // Load one admin's permissions from the `admins` table (Supabase-first).
 // Returns null when Supabase is not configured, the row is missing, or the
-// read fails (e.g. RLS) — callers treat null as "default full admin perms".
+// read fails (e.g. RLS) — callers treat null as "no permissions"
+// (deny-by-default, see canPerm). A missing row must be fixed by the
+// super_admin on the Admins page; it never silently grants access.
 export async function loadAdminPerms(email: string | null | undefined): Promise<AdminPerms | null> {
   if (!supabase || !email) return null;
   const { data, error } = await supabase
@@ -157,8 +167,13 @@ export function saveDemoAdminRows(rows: AdminRow[]): void {
   }
 }
 export function canPerm(perms: AdminPerms | null, key: PermKey, roles: RoleLike[]): boolean {
+  // super_admin is the root role and is never limited by these flags.
   if (roles.includes("super_admin")) return true;
   if (!roles.includes("admin")) return false;
-  if (!perms) return DEFAULT_ADMIN_PERMS[key];
-  return perms[key] ?? true;
+  // DENY BY DEFAULT: an unknown/missing permission is denied. A missing
+  // perms row (null) or a missing key denies access — the super_admin
+  // must grant it explicitly. (Previously null perms fell back to
+  // DEFAULT_ADMIN_PERMS, i.e. full access for any admin without a row.)
+  if (!perms) return false;
+  return perms[key] ?? false;
 }

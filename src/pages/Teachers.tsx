@@ -3,13 +3,14 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import {
-  getDB, loadFromSupabase, mutate, uid, teacherSalarySummary,
+  getDB, loadFromSupabase, mutate, uid, teacherSalarySummary, logActivity, isUuid,
   saveTeacherToSupabase, deleteTeacherFromSupabase,
   saveTeacherClassRecordToSupabase, deleteTeacherClassRecordFromSupabase,
   saveTeacherPaymentToSupabase, deleteTeacherPaymentFromSupabase,
   uploadCourseThumbnail,
   type DB,
 } from "../lib/store";
+import { isConfigured } from "../lib/supabase";
 import { bdt, bnNum, todayISO, type Teacher, type TeacherClassRecord, type TeacherPayment } from "../lib/demo";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import { isAdminRole } from "../components/Layout";
@@ -132,8 +133,15 @@ export default function Teachers() {
     setSaving(true); setNote("");
     const base: Teacher = { ...form, id: editId || uid(), full_name: form.full_name.trim() };
     const realId = await saveTeacherToSupabase(base);
+    if (!realId && isConfigured) {
+      // Live mode: a failed save must not silently become a local/demo
+      // teacher. Show the error and keep the form open to retry.
+      setNote(t("Supabase-এ সংরক্ষণ হয়নি — শিক্ষক সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the teacher was not saved, please try again."));
+      setSaving(false);
+      return;
+    }
+    if (realId) void logActivity(editId ? "update" : "create", "teacher", realId, { name: base.full_name });
     const finalId = realId || base.id;
-    const savedLocally = !realId;
     mutate((d) => {
       if (editId) {
         const x = d.teachers.find((y) => y.id === editId);
@@ -149,13 +157,22 @@ export default function Teachers() {
       }
     });
     refresh(); setSaving(false);
-    if (savedLocally) setNote(t("Supabase পাওয়া যায়নি — স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not available — saved locally."));
+    if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     setForm(emptyTeacher()); setEditId(null); setShowForm(false);
   }
 
   async function removeTeacher(id: string) {
     if (!confirm(t("এই শিক্ষককে মুছবেন?", "Delete this teacher?"))) return;
-    await deleteTeacherFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteTeacherFromSupabase(id);
+      if (!ok) {
+        setNote(t("Supabase থেকে শিক্ষক মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the teacher from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteTeacherFromSupabase(id);
+    }
+    void logActivity("delete", "teacher", id, {});
     mutate((d) => {
       d.teachers = d.teachers.filter((x) => x.id !== id);
       d.teacherClassRecords = d.teacherClassRecords.filter((r) => r.teacher_id !== id);
@@ -180,18 +197,33 @@ export default function Teachers() {
       duration_min: crDuration, rate_per_class: crRate, amount: crAmount, note: crNote || undefined,
     };
     const realId = await saveTeacherClassRecordToSupabase(rec);
+    if (!realId && isConfigured) {
+      setNote(t("Supabase-এ সংরক্ষণ হয়নি — ক্লাস রেকর্ড সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the class record was not saved, please try again."));
+      setSaving(false);
+      return;
+    }
+    if (realId) void logActivity(crEditId ? "update" : "create", "teacher_class_record", realId, { teacher_id: selected.id, subject: rec.subject });
     const finalId = realId || rec.id;
     mutate((d) => {
       if (crEditId) { const x = d.teacherClassRecords.find((y) => y.id === crEditId); if (x) Object.assign(x, rec, { id: finalId }); }
       else d.teacherClassRecords.push({ ...rec, id: finalId });
     });
     refresh(); setSaving(false);
-    if (!realId) setNote(t("Supabase পাওয়া যায়নি — ক্লাস রেকর্ড স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not available — class record saved locally."));
+    if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     setCrEditId(null); setCrSubject(""); setCrDuration(60); setCrRate(0); setCrNote(""); setCrBatch("");
   }
   async function removeRecord(id: string) {
     if (!confirm(t("এই ক্লাস রেকর্ডটি মুছবেন?", "Delete this class record?"))) return;
-    await deleteTeacherClassRecordFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteTeacherClassRecordFromSupabase(id);
+      if (!ok) {
+        setNote(t("Supabase থেকে ক্লাস রেকর্ড মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the class record from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteTeacherClassRecordFromSupabase(id);
+    }
+    void logActivity("delete", "teacher_class_record", id, {});
     mutate((d) => { d.teacherClassRecords = d.teacherClassRecords.filter((r) => r.id !== id); });
     refresh();
   }
@@ -206,15 +238,30 @@ export default function Teachers() {
       receipt_no: "RCP-T-" + Date.now().toString().slice(-6),
     };
     const realId = await saveTeacherPaymentToSupabase(pay);
+    if (!realId && isConfigured) {
+      setNote(t("Supabase-এ সংরক্ষণ হয়নি — পেমেন্ট সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the payment was not saved, please try again."));
+      setSaving(false);
+      return;
+    }
+    if (realId) void logActivity("create", "teacher_payment", realId, { teacher_id: selected.id, amount: pay.amount });
     const finalId = realId || pay.id;
     mutate((d) => { d.teacherPayments.push({ ...pay, id: finalId }); });
     refresh(); setSaving(false);
-    if (!realId) setNote(t("Supabase পাওয়া যায়নি — পেমেন্ট স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not available — payment saved locally."));
+    if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     setPayAmount(0); setPayNote("");
   }
   async function removePayment(id: string) {
     if (!confirm(t("এই পেমেন্টটি মুছবেন?", "Delete this payment?"))) return;
-    await deleteTeacherPaymentFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteTeacherPaymentFromSupabase(id);
+      if (!ok) {
+        setNote(t("Supabase থেকে পেমেন্ট মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the payment from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteTeacherPaymentFromSupabase(id);
+    }
+    void logActivity("delete", "teacher_payment", id, {});
     mutate((d) => { d.teacherPayments = d.teacherPayments.filter((p) => p.id !== id); });
     refresh();
   }

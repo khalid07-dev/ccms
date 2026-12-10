@@ -15,8 +15,11 @@ const DAY = 24 * 60 * 60 * 1000;
 // A student's course fee = sum of fee_structures for their course, else the
 // course's discounted_fee ?? fee. (Fixes the old hardcoded 6000 bug.)
 export function studentCourse(db: DB, student: Student) {
-  const batch = db.batches.find((b) => b.id === student.batch_id);
+  // Batch membership lives in student_enrollments (students.batch_id is a
+  // legacy column and is empty for live students) — derive it from
+  // enrollments first, falling back to the legacy column.
   const en = db.enrollments?.find((e) => e.student_id === student.id && e.status === "active");
+  const batch = db.batches.find((b) => b.id === (en?.batch_id || student.batch_id));
   const courseId = batch?.course_id || en?.course_id;
   return { batch, course: db.courses.find((c) => c.id === courseId) };
 }
@@ -122,13 +125,16 @@ export interface StudentLedger {
   status: PaymentStatus; payments: Payment[];
 }
 
-export function studentLedger(db: DB, studentId: string): StudentLedger | null {
-  const student = db.students.find((s) => s.id === studentId);
+export function studentLedger(db: DB, studentId: string | Student): StudentLedger | null {
+  // Accepts a Student object as well as an id: a roll-number student in
+  // live mode is often a SYNTHESIZED identity (their row is not readable
+  // as anon), so a lookup by id would return null and hide their fees.
+  const student = typeof studentId === "string" ? db.students.find((s) => s.id === studentId) : studentId;
   if (!student) return null;
   const { course, batch } = studentCourse(db, student);
   const { totalFee, admissionFee } = studentTotalFee(db, student);
-  const paid = paidForStudent(db, studentId);
-  const payments = db.payments.filter((p) => p.student_id === studentId).sort((a, b) => b.date.localeCompare(a.date));
+  const paid = paidForStudent(db, student.id);
+  const payments = db.payments.filter((p) => p.student_id === student.id).sort((a, b) => b.date.localeCompare(a.date));
   return { student, course, batch, totalFee, admissionFee, paid, remaining: Math.max(0, totalFee - paid), status: studentStatus(db, student), payments };
 }
 

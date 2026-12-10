@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, uploadCourseThumbnail, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, logActivity, uploadCourseThumbnail, type DB } from "../lib/store";
+import { reportLiveError } from "../lib/liveStatus";
 import { supabase, isConfigured } from "../lib/supabase";
 import { todayISO, type Notice } from "../lib/demo";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
@@ -113,6 +114,7 @@ export default function Notices() {
   const [pinned, setPinned] = useState(false);
   const [isPublished, setIsPublished] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
   // Result-sheet PDF attachment (device upload only — no URL field).
   // Uploaded to the public 'course-materials' bucket under result-sheets/
   // (staff-upload + public-read policies from migration 019 already exist).
@@ -186,10 +188,13 @@ export default function Notices() {
       }
       if (isConfigured && supabase) {
         // Notices from Supabase (best-effort; fallback is the demo list).
-        // Anon can read notices (018), so this works for roll-number
-        // logins too.
+        // Anon can read notices (018 grant + 025 policy), so this works
+        // for roll-number logins too. On failure, report it (the banner)
+        // instead of silently showing the empty demo list — that silent
+        // failure is why the student board looked empty (finding C).
         const n = await supabase.from("notices").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200);
         if (!cancelled && !n.error && n.data) setNotices(n.data.map(mapNotice));
+        else if (!cancelled && n.error) reportLiveError("নোটিশ লোড হয়নি — Supabase সংযোগ দেখুন।");
       }
       if (cancelled) return;
       // Demo fallback for "me as a student" when Supabase gave nothing.
@@ -256,7 +261,7 @@ export default function Notices() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    setSaving(true);
+    setSaving(true); setMsg("");
     const rec: NoticeExt = {
       id: editingId || uid(), title: title.trim(), body: body.trim(), date: publishDate || todayISO(),
       pinned, scope, batch_id: scope === "batch" ? targetId || undefined : undefined,
@@ -267,6 +272,13 @@ export default function Notices() {
       attachment_url: attachmentUrl || undefined, attachment_name: attachmentName || undefined,
     };
     const sbId = await saveNoticeToSupabase(rec);
+    if (!sbId && isConfigured) {
+      // Live mode: do not silently keep a notice Supabase rejected.
+      setMsg(t("নোটিশ সংরক্ষণ হয়নি — আবার চেষ্টা করুন।", "Notice was not saved — please try again."));
+      setSaving(false);
+      return;
+    }
+    if (sbId) void logActivity(editingId ? "update" : "create", "notice", sbId, { title: rec.title, scope: rec.scope });
     const finalId = sbId || rec.id;
     mutate((d) => {
       const i = d.notices.findIndex((x) => x.id === editingId || x.id === finalId);
@@ -289,7 +301,16 @@ export default function Notices() {
 
   const handleDelete = async (id: string) => {
     if (!window.confirm(t("এই নোটিশটি মুছে ফেলবেন?", "Delete this notice?"))) return;
-    await deleteNoticeFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteNoticeFromSupabase(id);
+      if (!ok) {
+        setMsg(t("নোটিশ মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the notice — please try again."));
+        return;
+      }
+    } else {
+      await deleteNoticeFromSupabase(id);
+    }
+    void logActivity("delete", "notice", id, {});
     mutate((d) => { d.notices = d.notices.filter((x) => x.id !== id); });
     setNotices((prev) => prev.filter((x) => x.id !== id));
     if (editingId === id) resetForm();
@@ -315,6 +336,7 @@ export default function Notices() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-navy">{t("নোটিশ বোর্ড", "Notice board")}</h1>
+      {msg && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{msg}</p>}
       <div className="grid md:grid-cols-2 gap-4">
         <Card>
           {visibleNotices.length ? visibleNotices.map((n) => (

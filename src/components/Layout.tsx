@@ -1,13 +1,15 @@
+import { useEffect, useState } from "react";
 import { NavLink, Link, Outlet, Navigate } from "react-router-dom";
 import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award, Search as SearchIcon, ScrollText, PenLine } from "lucide-react";
 import { useAuth, type Role } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
+import { getLiveError, onLiveError } from "../lib/liveStatus";
 
 const links: { to: string; bn: string; en: string; icon: any; staff?: boolean; super?: boolean }[] = [
   { to: "/dashboard", bn: "ড্যাশবোর্ড", en: "Dashboard", icon: LayoutDashboard },
   { to: "/admissions", bn: "ভর্তি তালিকা", en: "Admissions", icon: UserPlus, staff: true },
   { to: "/students", bn: "শিক্ষার্থী", en: "Students", icon: Users },
-  { to: "/teachers", bn: "শিক্ষক", en: "Teachers", icon: Users },
+  { to: "/teachers", bn: "শিক্ষক", en: "Teachers", icon: Users, staff: true },
   { to: "/courses", bn: "কোর্স ও ব্যাচ", en: "Courses & Batches", icon: BookOpen, staff: true },
   { to: "/routine", bn: "ক্লাস রুটিন", en: "Routine", icon: CalendarDays },
   { to: "/attendance", bn: "উপস্থিতি", en: "Attendance", icon: ClipboardCheck },
@@ -51,6 +53,12 @@ const studentLinks: { to: string; bn: string; en: string; icon: any }[] = [
 export default function Layout() {
   const { session, roles, signOut, isSuperAdmin, loading, student, isStudentSession } = useAuth();
   const { lang, setLang, t } = useLang();
+  // Live-data failure banner (production hardening): when a Supabase load
+  // fails, the pages used to keep showing demo/cached data with no hint.
+  // The banner surfaces the failure on every dashboard page until a load
+  // succeeds again. Demo mode never sets this error.
+  const [liveError, setLiveError] = useState<string | null>(() => getLiveError());
+  useEffect(() => onLiveError(setLiveError), []);
   // Dashboard pages require a login — EITHER a staff (Supabase) session OR
   // a student (roll-number) session. Without this guard anyone could open
   // e.g. /courses directly while logged out, and every Supabase write
@@ -93,7 +101,15 @@ export default function Layout() {
         <nav className="md:hidden flex gap-2 overflow-x-auto px-4 py-3 bg-white border-b text-sm whitespace-nowrap">
           {shown.map((l) => <NavLink key={l.to} to={l.to} end={l.to === "/dashboard"} className={({ isActive }) => `px-3 py-1.5 rounded-full ${isActive ? "bg-navy text-white" : "bg-slate-100"}`}>{t(l.bn, l.en)}</NavLink>)}
         </nav>
-        <main className="p-4 md:p-8 max-w-6xl mx-auto"><Outlet /></main>
+        <main className="p-4 md:p-8 max-w-6xl mx-auto">
+          {liveError && (
+            <div className="mb-4 bg-red-50 border border-red-200 text-red-800 text-sm rounded-xl px-4 py-3 flex items-start justify-between gap-3">
+              <span>⚠️ {liveError}</span>
+              <button onClick={() => setLiveError(null)} className="text-red-500 font-bold shrink-0" aria-label="Dismiss">✕</button>
+            </div>
+          )}
+          <Outlet />
+        </main>
       </div>
     </div>
   );

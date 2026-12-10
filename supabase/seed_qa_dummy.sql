@@ -139,6 +139,11 @@ select (select id from public.courses where slug = 'hsc-science'), 'HSC-26-B', '
   (select id from public.teachers where email = 'kamrul.hasan@example.com'), '2026-12-01', '2027-06-30', 40, 'running'
 where (select id from public.courses where slug = 'hsc-science') is not null
 on conflict (code) do nothing;
+insert into public.batches (course_id, code, name, teacher_id, start_date, end_date, capacity, status)
+select (select id from public.courses where slug = 'medical-admission'), 'MED-26-B', 'মেডিকেল ব্যাচ বি (ডামি)',
+  (select id from public.teachers where email = 'fatema.begum@example.com'), '2026-12-01', '2027-06-30', 40, 'running'
+where (select id from public.courses where slug = 'medical-admission') is not null
+on conflict (code) do nothing;
 
 -- ----------------------------------------------------------------------------
 -- 4. ENROLLMENTS (student_enrollments + batch_students)
@@ -329,7 +334,7 @@ where not exists (select 1 from public.routines r where r.batch_id = b.id and r.
 -- 8. ATTENDANCE (SSC-26-B, 2026-12-08..10, present/absent/late mix)
 -- ----------------------------------------------------------------------------
 insert into public.attendance (batch_id, student_id, att_date, status)
-select (select id from public.batches where code = 'SSC-26-B'), s.id, d.dt, d.st
+select (select id from public.batches where code = 'SSC-26-B'), s.id, d.dt::date, d.st
 from public.students s
 join (values
   ('REG-2026-101', '2026-12-08', 'present'), ('REG-2026-101', '2026-12-09', 'present'), ('REG-2026-101', '2026-12-10', 'late'),

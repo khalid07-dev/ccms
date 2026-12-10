@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import {
-  getDB, loadFromSupabase, mutate, uid, type DB,
+  getDB, loadFromSupabase, mutate, uid, type DB, logActivity,
   saveCourseToSupabase, deleteCourseFromSupabase, uploadCourseThumbnail,
   saveCourseCustomFieldToSupabase, deleteCourseCustomFieldFromSupabase,
 } from "../lib/store";
@@ -247,8 +247,16 @@ export default function Courses() {
           d.courseCustomFields.forEach((f) => { if (f.course_id === oldId) f.course_id = realId; });
         });
       }
+      void logActivity(oldId ? "update" : "create", "course", finalId, { title: course.title_bn });
+    } else if (isConfigured) {
+      // Live mode: a failed save must NOT silently become a local/demo
+      // course (it would show on the homepage while missing from
+      // Supabase). Show the error and keep the form open to retry.
+      setNote(t(`Supabase-এ সংরক্ষণ হয়নি${sbError ? `: ${sbError}` : ""} — কোর্সটি সংরক্ষিত হয়নি, আবার চেষ্টা করুন।`, `Could not save to Supabase${sbError ? `: ${sbError}` : ""} — the course was not saved, please try again.`));
+      setSaving(false);
+      return;
     } else {
-      setNote(t(`Supabase-এ সংরক্ষণ হয়নি${sbError ? `: ${sbError}` : ""} — স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।`, `Could not save to Supabase${sbError ? `: ${sbError}` : ""} — saved locally (demo) instead.`));
+      setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     }
     course.id = finalId;
     mutate((d) => {
@@ -263,8 +271,34 @@ export default function Courses() {
   }
 
   async function delCourse(id: string) {
+    // Safer than cascade-delete: refuse while children exist. Deleting a
+    // course used to remove the local row even when the Supabase delete
+    // failed (batches FK is ON DELETE RESTRICT), orphaning batches,
+    // enrolments, routines and exams. The course can be deleted only
+    // after its batches/routines/exams/enrolments are moved or removed.
+    const course = db.courses.find((c) => c.id === id);
+    const nBatches = db.batches.filter((b) => b.course_id === id).length;
+    const nRoutines = db.classRoutines.filter((r) => r.course_id === id).length;
+    const nExams = db.exams.filter((e) => e.course_id === id).length;
+    const nEnroll = db.enrollments.filter((e) => e.course_id === id).length;
+    if (nBatches + nRoutines + nExams + nEnroll > 0) {
+      setNote(t(
+        `এই কোর্সটি মুছা যাবে না — এর ${nBatches}টি ব্যাচ, ${nRoutines}টি রুটিন, ${nExams}টি পরীক্ষা ও ${nEnroll}টি ভর্তি আছে। আগে ব্যাচ/পরীক্ষা সরান বা মুছুন, তারপর কোর্স মুছুন।`,
+        `This course cannot be deleted — it still has ${nBatches} batches, ${nRoutines} routines, ${nExams} exams and ${nEnroll} enrolments. Move or delete those first, then delete the course.`,
+      ));
+      return;
+    }
     if (!window.confirm(t("এই কোর্সটি মুছে ফেলতে চান?", "Delete this course?"))) return;
-    await deleteCourseFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteCourseFromSupabase(id);
+      if (!ok) {
+        setNote(t("Supabase থেকে কোর্স মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the course from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteCourseFromSupabase(id);
+    }
+    void logActivity("delete", "course", id, { title: course?.title_bn || id });
     mutate((d) => {
       d.courses = d.courses.filter((c) => c.id !== id);
       d.courseCustomFields = d.courseCustomFields.filter((f) => f.course_id !== id);
@@ -325,8 +359,14 @@ export default function Courses() {
           d.enrollments.forEach((en) => { if (en.batch_id === oldId) en.batch_id = realId; });
         });
       }
+      void logActivity(oldId ? "update" : "create", "batch", finalId, { name: batch.name, course_id: batch.course_id });
+    } else if (isConfigured) {
+      // Live mode: do not silently keep a batch that Supabase rejected.
+      setNote(t("Supabase-এ সংরক্ষণ হয়নি — ব্যাচটি সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the batch was not saved, please try again."));
+      setBSaving(false);
+      return;
     } else {
-      setNote(t("Supabase-এ সংরক্ষণ হয়নি — ব্যাচটি স্থানীয়ভাবে (ডেমো) সংরক্ষিত হয়েছে।", "Could not save to Supabase — batch saved locally (demo) instead."));
+      setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     }
     batch.id = finalId;
     mutate((d) => {
@@ -338,7 +378,16 @@ export default function Courses() {
   }
   async function delBatch(id: string) {
     if (!window.confirm(t("এই ব্যাচটি মুছে ফেলতে চান? এতে ব্যাচের ভর্তি/উপস্থিতি রেকর্ড প্রভাবিত হতে পারে।", "Delete this batch? Its enrollment/attendance records may be affected."))) return;
-    await deleteBatchFromSupabase(id);
+    if (isConfigured && isUuid(id)) {
+      const ok = await deleteBatchFromSupabase(id);
+      if (!ok) {
+        setNote(t("Supabase থেকে ব্যাচ মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the batch from Supabase — please try again."));
+        return;
+      }
+    } else {
+      await deleteBatchFromSupabase(id);
+    }
+    void logActivity("delete", "batch", id, {});
     mutate((d) => {
       d.batches = d.batches.filter((b) => b.id !== id);
       d.enrollments = d.enrollments.filter((en) => en.batch_id !== id);

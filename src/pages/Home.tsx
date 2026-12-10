@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
-import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, formatDhakaTime, type DB } from "../lib/store";
 import type { Course } from "../lib/demo";
-import { loadCMSContents, loadTestimonials, type WebsiteContent, type Testimonial } from "../lib/cms";
+import { bnNum } from "../lib/demo";
+import { loadCMSContents, loadTestimonialsWithStatus, type WebsiteContent, type Testimonial } from "../lib/cms";
 
 type Lang = "bn" | "en";
 
@@ -22,15 +23,42 @@ const SERVICES: [string, string, any, string][] = [
   ["বিশ্ববিদ্যালয় ভর্তি", "University Admission", GraduationCap, "from-red-500 to-rose-500"],
 ];
 
-// "At a Glance" stats exactly as published on contestcoaching.com.
-const STATS: [string, string, string, string][] = [
-  ["২০+", "20+", "বিশেষজ্ঞ শিক্ষক", "Expert Teachers"],
-  ["৬+", "6+", "কোর্স", "Courses"],
-  ["১০৮+", "108+", "ক্লাস", "Classes"],
-  ["২১৫+", "215+", "পরীক্ষা", "Exams"],
-  ["৯২+", "92+", "লেকচার", "Lectures"],
-  ["৭+", "7+", "প্র্যাকটিস বই", "Practise Books"],
+// "At a Glance" stats — LIVE counts from the loaded data, never hardcoded.
+// (The old version claimed "৬+ কোর্স" while only 4 courses existed.)
+// Only figures that have a live source are shown: teachers, courses,
+// students, batches and exams.
+const liveStats = (db: DB): [string, string, string, string][] => [
+  [bnNum(db.teachers.length, "bn"), bnNum(db.teachers.length, "en"), "বিশেষজ্ঞ শিক্ষক", "Expert Teachers"],
+  [bnNum(db.courses.filter((c) => c.is_published !== false).length, "bn"), bnNum(db.courses.filter((c) => c.is_published !== false).length, "en"), "কোর্স", "Courses"],
+  [bnNum(db.students.length, "bn"), bnNum(db.students.length, "en"), "শিক্ষার্থী", "Students"],
+  [bnNum(db.batches.length, "bn"), bnNum(db.batches.length, "en"), "ব্যাচ", "Batches"],
+  [bnNum(db.exams.length, "bn"), bnNum(db.exams.length, "en"), "পরীক্ষা", "Exams"],
 ];
+
+// Truncate a description at a WORD boundary (never mid-word) for the card
+// preview; the full text is one tap away ("আরও পড়ুন") and stays on the
+// card, as the owner requires. The old CSS line-clamp cut Bengali text
+// mid-word ("…প্র্যাকটিস এক্সাম সার").
+function truncateWords(text: string, max = 120): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trimEnd() + "…";
+}
+function CourseDescription({ text, t }: { text: string; t: (bn: string, en: string) => string }) {
+  const [expanded, setExpanded] = useState(false);
+  const needsCut = text.length > 120;
+  if (!needsCut) return <p className="text-sm text-slate-500 leading-relaxed">{text}</p>;
+  return (
+    <p className="text-sm text-slate-500 leading-relaxed">
+      {expanded ? text : truncateWords(text)}
+      {" "}
+      <button onClick={() => setExpanded(!expanded)} className="text-royal font-semibold whitespace-nowrap">
+        {expanded ? t("কম দেখুন", "Show less") : t("আরও পড়ুন", "Read more")}
+      </button>
+    </p>
+  );
+}
 
 const bdt = (n: number, l: Lang) => "৳" + (l === "bn" ? n.toLocaleString("bn-BD") : n.toLocaleString("en-US"));
 
@@ -83,9 +111,18 @@ export default function Home() {
   // there are no CMS rows at all the page looks exactly as before.
   const [cmsContents, setCmsContents] = useState<WebsiteContent[]>([]);
   const [cmsTestimonials, setCmsTestimonials] = useState<Testimonial[]>([]);
+  // Testimonial load state: the sample fallback must ONLY appear when the
+  // load SUCCEEDED and zero published testimonials exist. While loading,
+  // show nothing; on failure, show an error — never samples, because
+  // samples would hide the fact that real testimonials may exist but
+  // could not be read (finding J).
+  const [testimonialsState, setTestimonialsState] = useState<"loading" | "loaded" | "error">("loading");
   useEffect(() => {
     loadCMSContents().then(setCmsContents);
-    loadTestimonials().then(setCmsTestimonials);
+    loadTestimonialsWithStatus().then(({ rows, error }) => {
+      setCmsTestimonials(rows);
+      setTestimonialsState(error ? "error" : "loaded");
+    });
   }, []);
   const published = cmsContents.filter((c) => c.is_published);
   const bySection = (s: string) => published.filter((c) => c.section === s).sort((a, b) => a.sort_order - b.sort_order);
@@ -203,7 +240,7 @@ export default function Home() {
                 </div>
                 <div className="p-5 flex flex-col gap-3 flex-1">
                   <h3 className="text-lg font-bold text-navy leading-snug">{t(c.title_bn, c.title_en)}</h3>
-                  {c.description && <p className="text-sm text-slate-500 leading-relaxed line-clamp-2">{c.description}</p>}
+                  {c.description && <CourseDescription text={c.description} t={t} />}
                   <div className="bg-slate-50 rounded-2xl p-3 space-y-2 text-sm text-slate-600">
                     <p className="flex items-center gap-2"><Video size={16} className="text-royal shrink-0" /> {t("মোট ক্লাস সংখ্যা", "Total classes")} <b className="ml-auto text-navy">{c.total_classes}</b></p>
                     {c.lecture_sheets != null && (
@@ -323,7 +360,7 @@ export default function Home() {
               {nextQuiz ? (
                 <>
                   <p className="text-2xl font-bold mt-1">{nextQuiz.title}</p>
-                  <p className="mt-1">🗓️ {nextQuiz.date}{nextQuiz.start_at ? ` · ${nextQuiz.start_at.slice(11, 16)}` : ""}{nextQuiz.end_at ? ` – ${nextQuiz.end_at.slice(11, 16)}` : ""} · {quizStatus(nextQuiz) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now") : t("আসন্ন", "Upcoming")}</p>
+                  <p className="mt-1">🗓️ {nextQuiz.date}{nextQuiz.start_at ? ` · ${formatDhakaTime(nextQuiz.start_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""}{nextQuiz.end_at ? ` – ${formatDhakaTime(nextQuiz.end_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""} · {quizStatus(nextQuiz) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now") : t("আসন্ন", "Upcoming")}</p>
                   <p className="text-sm opacity-80 mt-1">{t("কন্টেস্ট কুইজ প্রতিদিন হয় না — সপ্তাহে ১–২ বার নির্দিষ্ট তারিখ ও সময়ে হয়।", "Contest Quiz is not daily — it is held 1–2 times a week on specific dates and times.")}</p>
                 </>
               ) : (
@@ -344,9 +381,14 @@ export default function Home() {
           <h2 className="text-3xl font-bold text-navy text-center">{t("সফল যারা", "Our Successful Students")}</h2>
           <p className="mt-4 text-center text-2xl md:text-3xl font-extrabold text-royal">“{t("ওরা পেরেছে — এবার তোমার পালা", "They made it — now it's your turn")}”</p>
           <p className="mt-2 text-center text-slate-600 max-w-2xl mx-auto">{t("স্বপ্নের ক্যাম্পাসে ওদের জায়গা করে নিয়েছে পরিশ্রম আর সঠিক গাইডলাইন — পরের সাফল্যের গল্পটা হতে পারে তোমার।", "Hard work and the right guidance earned them a place at their dream campus — the next success story could be yours.")}</p>
-          <p className="mt-3 text-slate-600 max-w-2xl mx-auto text-center">{publishedTestimonials.length > 0 ? t("আমাদের সফল শিক্ষার্থীদের কথা শুনুন।", "Hear from our successful students.") : t("নিচের মতামতগুলো নমুনা; আসল সফল শিক্ষার্থীদের নাম, ছবি ও মতামত অ্যাডমিন প্যানেল থেকে যুক্ত করতে হবে।", "The opinions below are samples; the real successful students' names, photos and opinions must be added from the admin panel.")}</p>
+          <p className="mt-3 text-slate-600 max-w-2xl mx-auto text-center">
+            {testimonialsState === "loading" ? t("লোড হচ্ছে…", "Loading…")
+              : testimonialsState === "error" ? t("মতামত লোড হয়নি — ইন্টারনেট / Supabase সংযোগ দেখুন।", "Testimonials could not be loaded — check the internet / Supabase connection.")
+              : publishedTestimonials.length > 0 ? t("আমাদের সফল শিক্ষার্থীদের কথা শুনুন।", "Hear from our successful students.")
+              : t("নিচের মতামতগুলো নমুনা; আসল সফল শিক্ষার্থীদের নাম, ছবি ও মতামত অ্যাডমিন প্যানেল থেকে যুক্ত করতে হবে।", "The opinions below are samples; the real successful students' names, photos and opinions must be added from the admin panel.")}
+          </p>
           <div className="mt-10 grid md:grid-cols-3 gap-6">
-            {publishedTestimonials.length > 0 ? publishedTestimonials.map((x) => (
+            {testimonialsState === "loaded" && publishedTestimonials.length > 0 ? publishedTestimonials.map((x) => (
               <div key={x.id} className="bg-mist rounded-xl p-6 shadow-sm">
                 <div className="flex items-center gap-3">
                   {x.photo_url ? <img src={x.photo_url} alt={x.student_name} className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-royal text-white grid place-items-center text-xl font-bold">{x.student_name.charAt(0)}</div>}
@@ -358,7 +400,7 @@ export default function Home() {
                 {divisionPosition(x.division, x.merit_position) && <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionPosition(x.division, x.merit_position)}</span></div>}
                 <p className="mt-2 text-slate-700 leading-relaxed">“{x.review_text}”</p>
               </div>
-            )) : SUCCESS_SAMPLES.map((x) => (
+            )) : testimonialsState === "loaded" ? SUCCESS_SAMPLES.map((x) => (
               <div key={x.name[1]} className="bg-mist rounded-xl p-6 shadow-sm relative">
                 <span className="absolute top-4 right-4 text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা", "SAMPLE")}</span>
                 <div className="flex items-center gap-3">
@@ -371,17 +413,17 @@ export default function Home() {
                 <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionLabel(x.division)} • {x.position}</span></div>
                 <p className="mt-2 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
               </div>
-            ))}
+            )) : null}
           </div>
         </div>
       </section>
 
-      {/* At a Glance — stats from contestcoaching.com */}
+      {/* At a Glance — live counts, never hardcoded */}
       <section className="py-14 bg-white">
         <div className="max-w-6xl mx-auto px-4">
           <h2 className="text-2xl md:text-3xl font-bold text-navy text-center">{t("এক নজরে", "At a Glance")}</h2>
-          <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {STATS.map(([nb, ne, lb, le]) => (
+          <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {liveStats(db).map(([nb, ne, lb, le]) => (
               <motion.div key={le} whileHover={{ y: -4 }} className="rounded-2xl bg-mist p-5 text-center">
                 <div className="text-3xl font-bold text-royal">{t(nb, ne)}</div>
                 <div className="text-sm text-slate-600 mt-1">{t(lb, le)}</div>
