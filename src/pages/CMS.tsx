@@ -317,12 +317,7 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
             <label className="text-sm font-medium">{t("মতামত *", "Review *")}</label>
             <textarea className={inputCls} rows={4} value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} required />
             <label className="text-sm font-medium">{t("বিভাগ", "Division")}</label>
-            <select className={inputCls} value={form.division} onChange={(e) => setForm({ ...form, division: e.target.value })}>
-              <option value="">{t("বিভাগ বেছে নিন", "Select division")}</option>
-              <option value="মানবিক">{t("মানবিক", "Humanities")}</option>
-              <option value="বিজ্ঞান">{t("বিজ্ঞান", "Science")}</option>
-              <option value="বাণিজ্য">{t("বাণিজ্য", "Business Studies")}</option>
-            </select>
+            <input className={inputCls} value={form.division} onChange={(e) => setForm({ ...form, division: e.target.value })} placeholder={t("যেমন: বিজ্ঞান, মানবিক, বাণিজ্য", "e.g. Science, Humanities, Business Studies")} />
             <label className="text-sm font-medium">{t("ভর্তি পরীক্ষায় স্থান", "Merit position in admission exam")}</label>
             <input className={inputCls} value={form.merit_position} onChange={(e) => setForm({ ...form, merit_position: e.target.value })} placeholder={t("যেমন: ১ম স্থান, ৩য় স্থান, ১২তম", "e.g. 1st, 3rd, 12th")} />
             <div>
