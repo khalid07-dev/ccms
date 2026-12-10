@@ -45,9 +45,9 @@ export interface DB {
 
 export const seedDB = (): DB => ({
   courses: [
-    { id: "c1", slug: "ssc-science", title_bn: "এসএসসি সায়েন্স ফুল কোর্স", title_en: "SSC Science Full Course", category: "SSC", fee: 8000, discounted_fee: 6000, total_classes: 90, total_exams: 30, mode: "both", is_published: true, sample: true },
-    { id: "c2", slug: "hsc-science", title_bn: "এইচএসসি সায়েন্স ফুল কোর্স", title_en: "HSC Science Full Course", category: "HSC", fee: 12000, discounted_fee: 9000, total_classes: 120, total_exams: 40, mode: "both", is_published: true, sample: true },
-    { id: "c3", slug: "medical-admission", title_bn: "মেডিকেল ভর্তি প্রস্তুতি", title_en: "Medical Admission Prep", category: "Admission", fee: 10000, discounted_fee: 7500, total_classes: 100, total_exams: 50, mode: "online", is_published: true, sample: true },
+    { id: "c1", slug: "ssc-science", title_bn: "এসএসসি সায়েন্স ফুল কোর্স", title_en: "SSC Science Full Course", category: "SSC", description: "এসএসসি বিজ্ঞান বিভাগের সম্পূর্ণ প্রস্তুতি — নিয়মিত ক্লাস, মডেল টেস্ট ও লেকচার শীট।", fee: 8000, discounted_fee: 6000, total_classes: 90, total_exams: 30, mode: "both", is_published: true, sample: true },
+    { id: "c2", slug: "hsc-science", title_bn: "এইচএসসি সায়েন্স ফুল কোর্স", title_en: "HSC Science Full Course", category: "HSC", description: "এইচএসসি বিজ্ঞান বিভাগের পূর্ণাঙ্গ কোর্স — অধ্যায়ভিত্তিক ক্লাস, পরীক্ষা ও ব্যক্তিগত গাইডলাইন।", fee: 12000, discounted_fee: 9000, total_classes: 120, total_exams: 40, mode: "both", is_published: true, sample: true },
+    { id: "c3", slug: "medical-admission", title_bn: "মেডিকেল ভর্তি প্রস্তুতি", title_en: "Medical Admission Prep", category: "Admission", description: "মেডিকেল ভর্তি পরীক্ষার বিশেষ প্রস্তুতি — প্রশ্ন বিশ্লেষণ, মডেল টেস্ট ও এক্সপার্ট গাইডলাইন।", fee: 10000, discounted_fee: 7500, total_classes: 100, total_exams: 50, mode: "online", is_published: true, sample: true },
   ],
   batches: [
     { id: "b1", course_id: "c1", code: "SSC-26-A", name: "এসএসসি ব্যাচ এ", start_date: "2026-01-05", status: "running", capacity: 40 },
