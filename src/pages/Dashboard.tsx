@@ -146,7 +146,17 @@ export default function Dashboard() {
       const e = myData?.enrollments.find((x) => x.course_id === cid);
       return e ? { id: cid, title_bn: e.course_title_bn, title_en: e.course_title_en } : null;
     }).filter((c): c is { id: string; title_bn: string; title_en: string } => !!c);
-    return { student: s, batchIds, courseIds, paid, due, attPct, attempts, upcomingRoutines, myCourses, selfState, academicState };
+    // Batch display labels: for a roll student the local batches list is
+    // empty (anon), so the courses card previously showed the course name
+    // with no batch at all. The 026 enrolments carry code + name per
+    // batch, so use them first and fall back to the local list.
+    const batchLabel = (courseId: string, batchId: string): string | undefined => {
+      const rpc = selfReady ? myData!.enrollments.find((e) => e.batch_id === batchId && e.course_id === courseId) : undefined;
+      if (rpc) return [rpc.batch_code, rpc.batch_name].filter(Boolean).join(" · ") || undefined;
+      const b = db.batches.find((x) => x.id === batchId && x.course_id === courseId);
+      return b ? [b.code, b.name].filter(Boolean).join(" · ") : undefined;
+    };
+    return { student: s, batchIds, courseIds, paid, due, attPct, attempts, upcomingRoutines, myCourses, batchLabel, selfState, academicState };
   })();
 
   const ownStats = own ? [
@@ -312,7 +322,7 @@ export default function Dashboard() {
               {own.myCourses.length ? own.myCourses.map((c) => (
                 <p key={c!.id} className="text-sm py-1 border-b last:border-0">
                   <b>{lang === "bn" ? c!.title_bn : c!.title_en}</b>
-                  {[...own.batchIds].map((bid) => db.batches.find((b) => b.id === bid && b.course_id === c!.id)?.name).filter(Boolean).map((n) => ` · ${n}`).join("")}
+                  {[...own.batchIds].map((bid) => own.batchLabel(c!.id, bid)).filter(Boolean).map((n) => ` · ${n}`).join("")}
                 </p>
               )) : <p className="text-sm text-slate-500">{t("কোনো কোর্সে ভর্তি নেই।", "Not enrolled in any course.")}</p>}
               <p className="text-sm text-slate-500 mt-3">{t("এই সপ্তাহে আসন্ন ক্লাস:", "Upcoming classes this week:")} <b>{bnNum(own.upcomingRoutines, lang)}</b></p>

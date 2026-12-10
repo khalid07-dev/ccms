@@ -11,8 +11,10 @@ import {
   deleteClassRoutineFromSupabase,
   routineConflicts,
   findStudentByIdentity,
+  fetchMyStudentData,
   fetchMyAcademicData,
   type DB,
+  type MyStudentData,
   type MyAcademicData,
 } from "../lib/store";
 import type { ClassRoutine } from "../lib/demo";
@@ -75,13 +77,20 @@ export default function Routine() {
   // week. Staff and legacy-auth students keep the local path.
   const [myAcademic, setMyAcademic] = useState<MyAcademicData | null>(null);
   const [myAcademicState, setMyAcademicState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  // Roll-number student's own enrolments from migration 026 §1
+  // (get_my_student_data): the batch code/name for the "আপনার ব্যাচ"
+  // label and the batch filter. The academic RPC (§3) only carries
+  // batches that have routines, so a student with no routines yet
+  // (e.g. Khalid / 1_lab) got a raw batch UUID shown instead.
+  const [myStudentData, setMyStudentData] = useState<MyStudentData | null>(null);
   const [academicRetry, setAcademicRetry] = useState(0);
   useEffect(() => {
-    if (!isStudentSession || !student) { setMyAcademicState("idle"); return; }
+    if (!isStudentSession || !student) { setMyAcademicState("idle"); setMyStudentData(null); return; }
     let cancelled = false;
     setMyAcademicState("loading");
-    fetchMyAcademicData(student.id).then((ac) => {
+    Promise.all([fetchMyStudentData(student.id), fetchMyAcademicData(student.id)]).then(([sd, ac]) => {
       if (cancelled) return;
+      setMyStudentData(sd);
       if (ac) { setMyAcademic(ac); setMyAcademicState("ready"); } else { setMyAcademic(null); setMyAcademicState("error"); }
     });
     return () => { cancelled = true; };
@@ -89,14 +98,16 @@ export default function Routine() {
 
   const staff = isStaffRole(roles);
 
-  // RPC name lookups: the 026 §3 rows carry batch / teacher / course
-  // names themselves, because anon cannot read the teachers table and
-  // the local lookups below would return "—" for a roll student.
+  // Batch labels from the RPCs ("code · name", matching the staff view):
+  // enrolments first (they cover batches with no routines yet), then
+  // routine rows. Never a raw UUID — batchName() falls back to "—".
+  const batchLabelText = (code: string, name: string) => [code, name].filter(Boolean).join(" · ");
   const rpcBatchNames = useMemo(() => {
     const m = new Map<string, string>();
-    (myAcademic?.routines || []).forEach((r) => m.set(r.batch_id, r.batch_name));
+    (myStudentData?.enrollments || []).forEach((e) => { if (e.batch_id) m.set(e.batch_id, batchLabelText(e.batch_code, e.batch_name)); });
+    (myAcademic?.routines || []).forEach((r) => { if (!m.has(r.batch_id)) m.set(r.batch_id, batchLabelText(r.batch_code, r.batch_name)); });
     return m;
-  }, [myAcademic]);
+  }, [myStudentData, myAcademic]);
   const rpcCourseTitles = useMemo(() => {
     const m = new Map<string, string>();
     (myAcademic?.routines || []).forEach((r) => { if (r.course_id) m.set(r.course_id, r.course_title_bn); });
@@ -115,6 +126,15 @@ export default function Routine() {
   // For a roll student the enrolments table is not readable, so the batch
   // comes from the RPC routines instead (a single batch auto-filters).
   const myBatchId = useMemo(() => {
+    // Roll student: enrolments from 026 §1 are the source of truth —
+    // they cover batches with no routines yet (routines alone gave ""
+    // for Khalid / 1_lab, and the fallback student.batch_id is a UUID
+    // with no local batch row to resolve it from).
+    if (isStudentSession && myStudentData) {
+      const ids = [...new Set((myStudentData.enrollments || []).filter((e) => e.status === "active").map((e) => e.batch_id))];
+      if (ids.length === 1) return ids[0];
+      if (ids.length > 1) return "";
+    }
     if (isStudentSession && myAcademicState === "ready" && myAcademic) {
       const ids = [...new Set(myAcademic.routines.map((r) => r.batch_id))];
       return ids.length === 1 ? ids[0] : "";
@@ -124,7 +144,15 @@ export default function Routine() {
     const ens = db.enrollments.filter((e) => e.student_id === me.id);
     const active = ens.find((e) => e.status === "active") || ens[0];
     return active?.batch_id || me.batch_id || "";
-  }, [db, session, student, isStudentSession, myAcademicState, myAcademic]);
+  }, [db, session, student, isStudentSession, myAcademicState, myAcademic, myStudentData]);
+
+  // A roll student's own batches (for the filter dropdown): never other
+  // batches — the local list showed demo batches (SSC-26-A …) that are
+  // not theirs. Null while the RPC data is unknown (fallback: full list).
+  const myOwnBatchIds = useMemo(() => {
+    if (!isStudentSession || !myStudentData) return null;
+    return [...new Set((myStudentData.enrollments || []).filter((e) => e.status === "active").map((e) => e.batch_id))];
+  }, [isStudentSession, myStudentData]);
 
   // Default the batch filter to the student's own batch once it is known.
   // Runs only once so it never overrides a manual choice afterwards.
@@ -142,7 +170,7 @@ export default function Routine() {
     const fromRpc = rpcBatchNames.get(id);
     if (fromRpc) return fromRpc;
     const b = db.batches.find((x) => x.id === id);
-    return b ? `${b.code} · ${b.name}` : id;
+    return b ? `${b.code} · ${b.name}` : "—";
   };
   const teacherName = (id?: string, routineId?: string) => {
     if (routineId) {
@@ -334,14 +362,19 @@ export default function Routine() {
 
       {/* Filters: batch + view toggle */}
       <div className="flex flex-wrap items-center gap-3">
-        <select className={inputCls + " !w-auto"} value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} aria-label={t("ব্যাচ", "Batch")}>
-          <option value="">{t("সব ব্যাচ", "All batches")}</option>
-          {db.batches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.code} · {b.name}
-            </option>
-          ))}
-        </select>
+        {/* Batch filter: a roll student sees only their own batches
+            (hidden entirely when they have exactly one — it is already
+            auto-selected); staff see every batch as before. */}
+        {(!isStudentSession || !myOwnBatchIds || myOwnBatchIds.length !== 1) && (
+          <select className={inputCls + " !w-auto"} value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} aria-label={t("ব্যাচ", "Batch")}>
+            <option value="">{t("সব ব্যাচ", "All batches")}</option>
+            {(isStudentSession && myOwnBatchIds ? myOwnBatchIds : db.batches.map((b) => b.id)).map((bid) => (
+              <option key={bid} value={bid}>
+                {batchName(bid)}
+              </option>
+            ))}
+          </select>
+        )}
         {myBatchId && !staff && (
           <span className="text-xs text-slate-500">
             {t("আপনার ব্যাচ", "Your batch")}: {batchName(myBatchId)}
