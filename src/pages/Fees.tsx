@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { bdt, bnNum, todayISO, type Payment } from "../lib/demo";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
@@ -14,7 +14,7 @@ const STATUS_TONE: Record<PaymentStatus, "green" | "amber" | "red" | "slate"> = 
 };
 
 export default function Fees() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [studentId, setStudentId] = useState(""); const [amount, setAmount] = useState("");
@@ -28,12 +28,13 @@ export default function Fees() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "accountant"].includes(r));
-  const isStudent = roles.includes("student");
-  // Students see only their own record, matched by the login email.
+  const isStudent = isStudentSession || roles.includes("student");
+  // Students see only their own record — a roll-number session identifies
+  // them directly; otherwise match by the login email.
   const myStudent = !staff && isStudent
-    ? db.students.find((s) => s.email && session.user.email && s.email.trim().toLowerCase() === session.user.email.trim().toLowerCase())
+    ? findStudentByIdentity(db, session, student)
     : undefined;
   const visibleStudents = staff ? db.students : myStudent ? [myStudent] : [];
   const visiblePayments = staff ? db.payments : myStudent ? db.payments.filter((p) => p.student_id === myStudent.id) : [];

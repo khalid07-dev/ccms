@@ -8,18 +8,18 @@ import { Card, Badge, Empty, btnPrimary } from "../components/ui";
 import { Trophy } from "lucide-react";
 
 export default function QuizList() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [filter, setFilter] = useState("all");
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
-  const myId = session.user.id;
-  const myName = (session.user.user_metadata as any)?.full_name || "";
+  const myId = student?.id || session?.user.id;
+  const myName = student?.full_name || (session?.user.user_metadata as any)?.full_name || "";
   const list = db.quizzes.filter((q) => filter === "all" || q.date === filter).sort((a, b) => b.date.localeCompare(a.date));
-  const withEligibility = list.map((q) => ({ q, elig: quizEligibility(db, q, session, roles) }));
+  const withEligibility = list.map((q) => ({ q, elig: quizEligibility(db, q, session, roles, student) }));
   const hiddenCount = staff ? 0 : withEligibility.filter((x) => !x.elig.ok).length;
   const visible = staff ? withEligibility : withEligibility.filter((x) => x.elig.ok);
   const fmtWindow = (q: (typeof list)[number]) => {

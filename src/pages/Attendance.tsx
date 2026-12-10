@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { todayISO, bnNum } from "../lib/demo";
 import { Card, Empty, Badge, btnPrimary, btnGhost, inputCls } from "../components/ui";
@@ -22,7 +22,7 @@ function pct(present: number, total: number) {
 }
 
 export default function Attendance() {
-  const { session, roles, loading, perms } = useAuth();
+  const { session, roles, loading, perms, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [batchId, setBatchId] = useState("");
@@ -45,15 +45,9 @@ export default function Attendance() {
     const email = (session?.user.email || "").toLowerCase();
     return email ? db.teachers.find((x) => (x.email || "").toLowerCase() === email) : undefined;
   }, [db.teachers, session?.user.email]);
-  // The logged-in student, matched like quizEligibility() in store.ts.
-  const myStudent = useMemo(() => {
-    if (!session) return undefined;
-    const email = (session.user.email || "").toLowerCase();
-    const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-    return db.students.find((s) =>
-      (email && s.email && s.email.toLowerCase() === email) ||
-      (fullName && s.full_name === fullName));
-  }, [db.students, session]);
+  // The logged-in student: a roll-number session identifies them directly;
+  // otherwise match like quizEligibility() in store.ts (email, then name).
+  const myStudent = useMemo(() => findStudentByIdentity(db, session, student), [db, session, student]);
 
   const visibleBatches = useMemo(() => {
     if (isAdmin) return db.batches;
@@ -103,11 +97,11 @@ export default function Attendance() {
   useEffect(() => { setMarks({}); }, [effectiveBatchId, date]);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   // Phase D perm gate (restored in integration — worker A's rewrite had
   // dropped worker D's gate): admins without can_attendance are redirected;
   // teachers (take attendance) and students (own record) keep access.
-  if (!canPerm(perms, "can_attendance", roles) && !roles.includes("teacher") && !roles.includes("student")) return <Navigate to="/dashboard" replace />;
+  if (!canPerm(perms, "can_attendance", roles) && !roles.includes("teacher") && !roles.includes("student") && !isStudentSession) return <Navigate to="/dashboard" replace />;
 
   const refresh = () => setDb({ ...getDB() });
   const batch = db.batches.find((b) => b.id === effectiveBatchId);

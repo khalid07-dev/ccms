@@ -33,16 +33,32 @@ const links: { to: string; bn: string; en: string; icon: any; staff?: boolean; s
 export function isStaffRole(roles: Role[]) { return roles.some((r) => ["super_admin", "admin", "accountant", "teacher"].includes(r)); }
 export function isAdminRole(roles: Role[]) { return roles.some((r) => ["super_admin", "admin"].includes(r)); }
 
+// Student (roll-number) login sees ONLY student things: dashboard, quiz,
+// routine, results, notices, materials and their own profile. No staff
+// pages at all — the route guard in App.tsx enforces the same list.
+const studentLinks: { to: string; bn: string; en: string; icon: any }[] = [
+  { to: "/dashboard", bn: "ড্যাশবোর্ড", en: "Dashboard", icon: LayoutDashboard },
+  { to: "/quiz", bn: "দৈনিক কুইজ", en: "Daily Quiz", icon: Trophy },
+  { to: "/routine", bn: "ক্লাস রুটিন", en: "Routine", icon: CalendarDays },
+  { to: "/exams", bn: "পরীক্ষা ও রেজাল্ট", en: "Exams & Results", icon: FileText },
+  { to: "/notices", bn: "নোটিশ", en: "Notices", icon: Megaphone },
+  { to: "/materials", bn: "স্টাডি ম্যাটেরিয়াল", en: "Study Materials", icon: Library },
+  { to: "/students", bn: "আমার প্রোফাইল", en: "My Profile", icon: Users },
+];
+
 export default function Layout() {
-  const { session, roles, signOut, isSuperAdmin, loading } = useAuth();
+  const { session, roles, signOut, isSuperAdmin, loading, student, isStudentSession } = useAuth();
   const { lang, setLang, t } = useLang();
-  // Dashboard pages require a login. Without this guard anyone could open
+  // Dashboard pages require a login — EITHER a staff (Supabase) session OR
+  // a student (roll-number) session. Without this guard anyone could open
   // e.g. /courses directly while logged out, and every Supabase write
   // would then fail with "permission denied" (RLS sees an anonymous user).
   if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">{t("লোড হচ্ছে…", "Loading…")}</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   const staff = isStaffRole(roles);
-  const shown = links.filter((l) => (!l.staff || staff) && (!l.super || isSuperAdmin));
+  const shown = isStudentSession
+    ? studentLinks
+    : links.filter((l) => (!l.staff || staff) && (!l.super || isSuperAdmin));
   return (
     <div className="min-h-screen bg-mist flex">
       <aside className="hidden md:flex w-64 shrink-0 bg-navy text-white flex-col sticky top-0 h-screen">
@@ -55,7 +71,14 @@ export default function Layout() {
           ))}
         </nav>
         <div className="p-4 border-t border-white/10 text-xs text-slate-300">
-          <p className="truncate">{session?.user.email}</p>
+          {isStudentSession && student ? (
+            <>
+              <p className="truncate font-semibold text-white">{student.full_name}</p>
+              <p className="truncate">{t("রোল:", "Roll:")} {student.registration_no}</p>
+            </>
+          ) : (
+            <p className="truncate">{session?.user.email}</p>
+          )}
           <button onClick={() => setLang(lang === "bn" ? "en" : "bn")} className="mt-2 px-3 py-1 rounded-full border border-white/30">{lang === "bn" ? "English" : "বাংলা"}</button>
           <button onClick={signOut} className="mt-2 ml-2 inline-flex items-center gap-1 px-3 py-1 rounded-full border border-white/30"><LogOut size={13} /> {t("লগআউট", "Logout")}</button>
         </div>

@@ -3,13 +3,13 @@ import { Navigate, useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, quizEligibility, saveAttemptToSupabase, submitQuizAttemptSecure, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, quizEligibility, saveAttemptToSupabase, submitQuizAttemptSecure, submitQuizAttemptSecureForStudent, findStudentByIdentity, uid, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bnNum } from "../lib/demo";
 import { Card, btnPrimary } from "../components/ui";
 
 export default function QuizTake() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t, lang } = useLang();
   const { id } = useParams();
   const [db, setDb] = useState<DB>(getDB());
@@ -21,22 +21,26 @@ export default function QuizTake() {
   const [done, setDone] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitted = useRef(false);
-  const myName = (session?.user.user_metadata as any)?.full_name || session?.user.email?.split("@")[0] || "শিক্ষার্থী";
-  const myAttempt = useMemo(() => db.attempts.find((a) => a.quiz_id === id && a.student_id === session?.user.id), [db, id, session]);
-  const alreadyByName = useMemo(() => db.attempts.find((a) => a.quiz_id === id && a.student_name === myName && a.student_id !== session?.user.id), [db, id, session, myName]);
+  // "Me as a student": a roll-number session identifies the student directly;
+  // a Supabase-auth login falls back to email/name matching.
+  const me = useMemo(() => findStudentByIdentity(db, session, student), [db, session, student]);
+  const myId = me?.id || session?.user.id;
+  const myName = student?.full_name || me?.full_name || (session?.user.user_metadata as any)?.full_name || session?.user.email?.split("@")[0] || "শিক্ষার্থী";
+  const myAttempt = useMemo(() => db.attempts.find((a) => a.quiz_id === id && myId && a.student_id === myId), [db, id, myId]);
+  const alreadyByName = useMemo(() => db.attempts.find((a) => a.quiz_id === id && a.student_name === myName && a.student_id !== myId), [db, id, myName, myId]);
   const existing = myAttempt || alreadyByName;
   // Eligibility (batch enrolment, active flag, time window, attempt limit).
   // Staff always pass. Supabase attempt count is merged in so the limit is
   // enforced even when local demo attempts do not include server attempts.
   const eligibility = useMemo(() => {
-    if (!quiz || !session) return { ok: false, reason: "" };
-    const base = quizEligibility(db, quiz, session, roles);
+    if (!quiz || (!session && !student)) return { ok: false, reason: "" };
+    const base = quizEligibility(db, quiz, session, roles, student);
     if (!base.ok) return base;
     const limit = quiz.attempt_limit ?? 1;
-    const localUsed = db.attempts.filter((a) => a.quiz_id === quiz.id && (a.student_id === session.user.id || a.student_name === myName)).length;
+    const localUsed = db.attempts.filter((a) => a.quiz_id === quiz.id && (a.student_id === myId || a.student_name === myName)).length;
     if (Math.max(localUsed, sbAttemptCount) >= limit) return { ok: false, reason: t(`আপনি এই কুইজটি ইতিমধ্যে ${limit} বার দিয়েছেন।`, `You have already taken this quiz ${limit} time(s).`) };
     return { ok: true, reason: "" };
-  }, [db, quiz, session, roles, sbAttemptCount, myName, t]);
+  }, [db, quiz, session, student, roles, sbAttemptCount, myName, myId, t]);
 
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   // Server attempt count for this quiz + user (loadFromSupabase does not
@@ -57,7 +61,7 @@ export default function QuizTake() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quiz?.id, done, existing, eligibility.ok]);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   if (!quiz) return <div className="p-8"><p>{t("কুইজ পাওয়া যায়নি।", "Quiz not found.")}</p><Link to="/quiz" className="text-royal">← {t("কুইজ তালিকা", "Quiz list")}</Link></div>;
   if (existing && !done) {
     return <div className="max-w-xl mx-auto py-10 px-4"><Card><h1 className="text-xl font-bold">{quiz.title}</h1><p className="mt-3">{t("আপনি এই কুইজটি ইতিমধ্যে দিয়েছেন।", "You have already taken this quiz.")}</p><p className="mt-2 text-lg">{t("আপনার স্কোর:", "Your score:")} <b>{bnNum(existing.score, lang)} / {bnNum(existing.total, lang)}</b> · {t("সঠিক:", "Correct:")} {bnNum(existing.correct, lang)}/{bnNum(existing.total_q, lang)}</p><div className="mt-4 flex gap-2"><Link to="/quiz/leaderboard" className={btnPrimary}>{t("র‍্যাংকিং দেখুন", "View ranking")}</Link><Link to="/quiz" className="border px-4 py-2 rounded-lg">{t("অন্য কুইজ", "Other quizzes")}</Link></div></Card></div>;
@@ -69,10 +73,14 @@ export default function QuizTake() {
     if (submitted.current || !quiz) return; submitted.current = true;
     setSubmitting(true);
     const selected = quiz.questions.map((_, i) => answers[i] ?? -1);
-    // Secure path first: server scores from selected indexes only.
-    const secure = await submitQuizAttemptSecure(quiz.id, selected);
+    // Secure path first: server scores from selected indexes only. A
+    // roll-number student uses the 021 student RPC (the 010 RPC needs an
+    // auth session); staff / auth students use the 010 RPC as before.
+    const secure = student && me
+      ? await submitQuizAttemptSecureForStudent(quiz.id, me.id, selected)
+      : await submitQuizAttemptSecure(quiz.id, selected);
     if (secure) {
-      const attempt = { id: uid(), quiz_id: quiz.id, student_id: session!.user.id, student_name: myName, batch_id: quiz.batch_id, date: quiz.date, score: secure.score, total: secure.total, correct: secure.correct, total_q: secure.total_q };
+      const attempt = { id: uid(), quiz_id: quiz.id, student_id: myId || "", student_name: myName, batch_id: quiz.batch_id, date: quiz.date, score: secure.score, total: secure.total, correct: secure.correct, total_q: secure.total_q };
       mutate((d) => { d.attempts.unshift(attempt); });
       setDb({ ...getDB() });
       setDone({ ...attempt, passed: secure.passed });
@@ -87,7 +95,7 @@ export default function QuizTake() {
     });
     if (score < 0) score = 0;
     const total = quiz.questions.reduce((a, q) => a + q.marks, 0);
-    const attempt = { id: uid(), quiz_id: quiz.id, student_id: session!.user.id, student_name: myName, batch_id: quiz.batch_id, date: quiz.date, score, total, correct, total_q: quiz.questions.length };
+    const attempt = { id: uid(), quiz_id: quiz.id, student_id: myId || "", student_name: myName, batch_id: quiz.batch_id, date: quiz.date, score, total, correct, total_q: quiz.questions.length };
     mutate((d) => { d.attempts.unshift(attempt); });
     setDb({ ...getDB() });
     saveAttemptToSupabase(attempt, selected);

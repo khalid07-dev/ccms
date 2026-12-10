@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { todayISO, type Notice } from "../lib/demo";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
@@ -89,7 +89,7 @@ const mapNotice = (r: any): NoticeExt => ({
 });
 
 export default function Notices() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [notices, setNotices] = useState<NoticeExt[]>(getDB().notices);
@@ -118,14 +118,16 @@ export default function Notices() {
 
   // Load notices + the logged-in student's identity + notifications.
   useEffect(() => {
-    if (!session) return;
+    if (!session && !student) return;
     let cancelled = false;
     (async () => {
       // Resolve "me as a student": profile link first, then email / name.
+      // A roll-number student session skips the Supabase lookups (no auth
+      // user) and is resolved from the local DB below instead.
       let studentId: string | null = null;
       let batchIds: string[] = [];
       let courseIds: string[] = [];
-      if (isConfigured && supabase) {
+      if (isConfigured && supabase && session) {
         const email = (session.user.email || "").toLowerCase();
         const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
         const s = await supabase.from("students").select("id, profile_id, email, full_name, batch_id").eq("profile_id", session.user.id).maybeSingle();
@@ -147,22 +149,24 @@ export default function Notices() {
             courseIds = [...new Set(en.data.map((e: any) => e.course_id).filter(Boolean))];
           }
         }
-        // Notices from Supabase (best-effort; fallback is the demo list).
-        const n = await supabase.from("notices").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200);
-        if (!cancelled && !n.error && n.data) setNotices(n.data.map(mapNotice));
         // My notifications.
         const nt = await supabase.from("notifications").select("*").eq("user_id", session.user.id).order("created_at", { ascending: false }).limit(50);
         if (!cancelled && !nt.error && nt.data) {
           setNotes(nt.data.map((r: any) => ({ id: r.id, user_id: r.user_id, student_id: r.student_id, title: r.title, body: r.body || "", kind: r.kind, related_id: r.related_id || undefined, is_read: !!r.is_read, created_at: (r.created_at || "").slice(0, 10) })));
         }
       }
+      if (isConfigured && supabase) {
+        // Notices from Supabase (best-effort; fallback is the demo list).
+        // Anon can read notices (018), so this works for roll-number
+        // logins too.
+        const n = await supabase.from("notices").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200);
+        if (!cancelled && !n.error && n.data) setNotices(n.data.map(mapNotice));
+      }
       if (cancelled) return;
       // Demo fallback for "me as a student" when Supabase gave nothing.
       if (!studentId) {
         const d = getDB();
-        const email = (session.user.email || "").toLowerCase();
-        const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-        const st = d.students.find((x) => (x.email && x.email.toLowerCase() === email) || (fullName && x.full_name === fullName));
+        const st = findStudentByIdentity(d, session, student);
         if (st) {
           studentId = st.id;
           batchIds = [st.batch_id, ...d.enrollments.filter((e) => e.student_id === st.id && e.status === "active").map((e) => e.batch_id)].filter(Boolean) as string[];
@@ -176,7 +180,7 @@ export default function Notices() {
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.id]);
+  }, [session?.user.id, student?.id]);
 
   const visibleNotices = useMemo(() => {
     const sorted = [...notices].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.date || "").localeCompare(a.date || ""));
@@ -274,7 +278,7 @@ export default function Notices() {
   };
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
 
   return (
     <div className="space-y-5">

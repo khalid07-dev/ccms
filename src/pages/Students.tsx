@@ -3,7 +3,7 @@ import { Navigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, type DB } from "../lib/store";
 import { bdt, bnNum, type Student } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
 
@@ -29,7 +29,7 @@ function exportCSV(rows: { student_id: string; full_name: string; mobile: string
 }
 
 export default function Students() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const { id } = useParams();
   const [db, setDb] = useState<DB>(getDB());
@@ -41,28 +41,52 @@ export default function Students() {
   const [sortKey, setSortKey] = useState<SortKey>("full_name");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
   const [page, setPage] = useState(1);
+  // Password reset (staff): shown ONCE, never logged or saved.
+  const [pwInfo, setPwInfo] = useState<{ name: string; roll: string; password: string } | null>(null);
+  const [pwCopied, setPwCopied] = useState(false);
+  const [pwNote, setPwNote] = useState("");
+  // Password change (student's own profile).
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pwBusy, setPwBusy] = useState(false);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   useEffect(() => { setPage(1); }, [q, year, batchId, courseId, status]);
 
+  async function resetPassword(s: Student) {
+    const temp = generateTempPassword();
+    const ok = await setStudentPassword(s.id, temp);
+    setPwCopied(false); setPwNote("");
+    if (ok) setPwInfo({ name: s.full_name, roll: s.registration_no || s.student_id, password: temp });
+    else setPwNote(t("পাসওয়ার্ড সেট করা যায়নি — ডাটাবেজে 021 মাইগ্রেশন চালানো হয়েছে কি না দেখুন।", "Could not set the password — check that migration 021 has been run in the database."));
+  }
+
+  async function changeMyPassword(studentId: string) {
+    setPwMsg(null);
+    if (newPw !== confirmPw) return setPwMsg({ ok: false, text: t("নতুন পাসওয়ার্ড দুইবার একই হয়নি।", "The new passwords do not match.") });
+    if (newPw.length < 6) return setPwMsg({ ok: false, text: t("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "The new password must be at least 6 characters.") });
+    setPwBusy(true);
+    const r = await studentChangePassword(studentId, oldPw, newPw);
+    setPwBusy(false);
+    if (r.ok) {
+      setPwMsg({ ok: true, text: t("পাসওয়ার্ড বদলে গেছে।", "Password changed.") });
+      setOldPw(""); setNewPw(""); setConfirmPw("");
+    } else {
+      setPwMsg({ ok: false, text: r.error || t("পাসওয়ার্ড বদলানো যায়নি।", "Could not change the password.") });
+    }
+  }
+
   // ---- Student self-scoping (RBAC) -----------------------------------------
-  // A student-only user (student role, no staff role) may see ONLY their own
-  // profile — never the full student list. Matched by login email first,
-  // then via their admission application (email -> admission -> student).
-  const studentOnly = roles.includes("student") && !isStaffRole(roles);
+  // A student-only user (roll-number login, or the legacy student role with
+  // no staff role) may see ONLY their own profile — never the full list.
+  // A roll-number session identifies the student directly; otherwise match
+  // by login email, then via the admission application.
+  const studentOnly = isStudentSession || (roles.includes("student") && !isStaffRole(roles));
   const ownStudent = useMemo(() => {
     if (!studentOnly) return undefined;
-    const em = session?.user.email?.toLowerCase();
-    if (em) {
-      const byEmail = db.students.find((s) => s.email?.toLowerCase() === em);
-      if (byEmail) return byEmail;
-      const adm = db.admissions.find((a) => a.email?.toLowerCase() === em);
-      if (adm) {
-        const byAdm = db.students.find((s) => s.admission_id === adm.id || s.mobile === adm.mobile);
-        if (byAdm) return byAdm;
-      }
-    }
-    return undefined;
-  }, [studentOnly, db, session]);
+    return findStudentByIdentity(db, session, student);
+  }, [studentOnly, db, session, student]);
 
   const years = useMemo(() => {
     const set = new Set<string>();
@@ -127,7 +151,7 @@ export default function Students() {
   }
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
 
   // Student-only: no list at all. Show only their own profile, or a notice
   // when no student record is linked to their account yet.
@@ -207,6 +231,40 @@ export default function Students() {
             <h3 className="font-bold mt-5">{t("কুইজ প্রচেষ্টা", "Quiz attempts")}</h3>
             {attempts.length ? attempts.map((a) => { const qz = db.quizzes.find((x) => x.id === a.quiz_id); return <p key={a.id} className="text-sm mt-1">{qz?.title || a.quiz_id} — <b>{bnNum(a.score, lang)}/{bnNum(a.total, lang)}</b> · {a.date}</p>; }) : <p className="text-sm text-slate-500 mt-2">{t("কোনো কুইজ প্রচেষ্টা নেই।", "No quiz attempts.")}</p>}
           </Card>
+          {!studentOnly && (
+            <Card>
+              <h3 className="font-bold">{t("লগইন পাসওয়ার্ড", "Login password")}</h3>
+              <p className="text-sm text-slate-500 mt-2">{t("শিক্ষার্থী রোল নম্বর দিয়ে লগইন করে। পাসওয়ার্ড ভুলে গেলে এখান থেকে নতুন অস্থায়ী পাসওয়ার্ড দিন।", "The student logs in with their roll number. If they forgot the password, set a new temporary one here.")}</p>
+              <p className="text-sm mt-2">{t("রোল নম্বর:", "Roll number:")} <b>{s.registration_no || s.student_id}</b></p>
+              <button onClick={() => resetPassword(s)} className="mt-3 bg-navy text-white px-4 py-2 rounded-lg text-sm font-semibold">{t("পাসওয়ার্ড সেট / রিসেট করুন", "Set / reset password")}</button>
+              {pwNote && <p className="text-sm text-amber-700 mt-2">{pwNote}</p>}
+              {pwInfo && (
+                <div className="mt-3 bg-sky-50 border border-sky-300 rounded-xl px-3 py-2">
+                  <p className="text-sm font-bold text-navy">{t("নতুন লগইন তথ্য — একবারই দেখানো হচ্ছে", "New login details — shown only once")}</p>
+                  <p className="text-sm mt-1">{t("নাম:", "Name:")} <b>{pwInfo.name}</b></p>
+                  <p className="text-sm">{t("রোল নম্বর:", "Roll number:")} <b>{pwInfo.roll}</b></p>
+                  <p className="text-sm">{t("অস্থায়ী পাসওয়ার্ড:", "Temporary password:")} <b className="text-lg tracking-widest">{pwInfo.password}</b></p>
+                  <button
+                    onClick={() => { navigator.clipboard?.writeText(`${t("রোল নম্বর", "Roll number")}: ${pwInfo.roll}\n${t("পাসওয়ার্ড", "Password")}: ${pwInfo.password}`); setPwCopied(true); }}
+                    className="mt-2 bg-navy text-white px-4 py-1.5 rounded-lg text-sm font-semibold"
+                  >{pwCopied ? t("কপি হয়েছে ✓", "Copied ✓") : t("কপি করুন", "Copy")}</button>
+                  <button onClick={() => setPwInfo(null)} className="mt-2 ml-2 border px-4 py-1.5 rounded-lg text-sm">{t("লুকান", "Hide")}</button>
+                </div>
+              )}
+            </Card>
+          )}
+          {isStudentSession && (
+            <Card>
+              <h3 className="font-bold">{t("পাসওয়ার্ড পরিবর্তন", "Change password")}</h3>
+              <div className="mt-3 space-y-2">
+                <input className={inputCls} type="password" placeholder={t("পুরনো পাসওয়ার্ড", "Old password")} value={oldPw} onChange={(e) => setOldPw(e.target.value)} />
+                <input className={inputCls} type="password" placeholder={t("নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", "New password (at least 6 characters)")} value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+                <input className={inputCls} type="password" placeholder={t("নতুন পাসওয়ার্ড আবার লিখুন", "Confirm new password")} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+                {pwMsg && <p className={"text-sm " + (pwMsg.ok ? "text-emerald-700" : "text-red-600")}>{pwMsg.text}</p>}
+                <button onClick={() => changeMyPassword(s.id)} disabled={pwBusy} className="bg-navy text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-60">{pwBusy ? t("হচ্ছে…", "Working…") : t("পাসওয়ার্ড বদলান", "Change password")}</button>
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     );

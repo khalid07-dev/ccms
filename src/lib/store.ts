@@ -2,7 +2,7 @@
 // Writes try Supabase first, then fall back to demo so the app always works.
 import { supabase, isConfigured } from "./supabase";
 import type { Session } from "@supabase/supabase-js";
-import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem } from "./demo";
+import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem, type Student } from "./demo";
 export { resetDemo };
 
 export type { DB };
@@ -221,18 +221,18 @@ export async function submitQuizAttemptSecure(quizId: string, answers: number[])
 /** App-side eligibility mirror of the server rules in 010. Staff always ok.
  *  A student must be active + enrolled in the quiz batch (via enrollments or
  *  the student record), the quiz must be active and inside its time window,
- *  and attempts used must be below attempt_limit. */
-export function quizEligibility(db: DB, quiz: Quiz, session: Session | null, roles: string[]): { ok: boolean; reason: string } {
+ *  and attempts used must be below attempt_limit. When a roll-number student
+ *  session is passed, it identifies the student directly (no Supabase
+ *  session is needed for it). */
+export function quizEligibility(db: DB, quiz: Quiz, session: Session | null, roles: string[], studentSession?: StudentSession | null): { ok: boolean; reason: string } {
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
   if (staff) return { ok: true, reason: "" };
-  if (!session) return { ok: false, reason: "এই কুইজ দিতে লগইন করুন।" };
+  if (!session && !studentSession) return { ok: false, reason: "এই কুইজ দিতে লগইন করুন।" };
   if (quiz.is_active === false) return { ok: false, reason: "কুইজটি এখন সক্রিয় নয়।" };
   const now = new Date();
   if (quiz.start_at && now < new Date(quiz.start_at)) return { ok: false, reason: "কুইজটি এখনো শুরু হয়নি।" };
   if (quiz.end_at && now > new Date(quiz.end_at)) return { ok: false, reason: "কুইজের সময় শেষ হয়ে গেছে।" };
-  const email = (session.user.email || "").toLowerCase();
-  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-  const student = db.students.find((s) => (s.email && s.email.toLowerCase() === email) || (fullName && s.full_name === fullName));
+  const student = findStudentByIdentity(db, session, studentSession);
   if (!student || student.status !== "active") return { ok: false, reason: "আপনার ভর্তি তথ্য পাওয়া যায়নি — এই কুইজটি আপনার জন্য নয়।" };
   if (quiz.batch_id) {
     const enrolled = db.enrollments.some((e) => e.student_id === student.id && e.batch_id === quiz.batch_id && e.status === "active")
@@ -240,7 +240,8 @@ export function quizEligibility(db: DB, quiz: Quiz, session: Session | null, rol
     if (!enrolled) return { ok: false, reason: "এই কুইজটি আপনার ব্যাচের জন্য নয়।" };
   }
   const limit = quiz.attempt_limit ?? 1;
-  const used = db.attempts.filter((a) => a.quiz_id === quiz.id && (a.student_id === session.user.id || a.student_id === student.id || (fullName && a.student_name === fullName))).length;
+  const fullName = studentSession ? student.full_name : ((session?.user.user_metadata as any)?.full_name || "").trim();
+  const used = db.attempts.filter((a) => a.quiz_id === quiz.id && (a.student_id === student.id || (session && a.student_id === session.user.id) || (fullName && a.student_name === fullName))).length;
   if (used >= limit) return { ok: false, reason: `আপনি এই কুইজটি ইতিমধ্যে ${limit} বার দিয়েছেন।` };
   return { ok: true, reason: "" };
 }
@@ -483,3 +484,181 @@ export function leaderboard(db: DB, batchId = "", date = "") {
   return [...byStudent.entries()].map(([id, v]) => ({ student_id: id, ...v })).sort((x, y) => y.score - x.score || y.correct - x.correct);
 }
 export function uid() { return "x" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ---- Student login (roll number + password, migration 021) -----------------
+// Students have NO Supabase Auth account (the app never uses a service_role
+// key, so it cannot create auth users). A student logs in with the
+// registration/roll number received when their admission is approved plus a
+// password whose bcrypt hash lives on the students row (password_hash).
+// The password is only ever checked inside SECURITY DEFINER RPCs — the app
+// never reads password_hash. A student session is stored in localStorage
+// (no Supabase session) and grants NO staff permissions anywhere.
+
+export interface StudentSession {
+  id: string; // students row id
+  student_id: string; // e.g. STU-2026-00001
+  full_name: string;
+  registration_no: string; // roll number, e.g. REG-2026-001
+  batch_id: string;
+  logged_in_at: string;
+}
+
+const STUDENT_KEY = "ccms_student_session_v1";
+
+export function loadStudentSession(): StudentSession | null {
+  try {
+    const raw = localStorage.getItem(STUDENT_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as StudentSession;
+    return s && s.id && s.registration_no ? s : null;
+  } catch { return null; }
+}
+
+export function saveStudentSession(s: StudentSession | null) {
+  try {
+    if (s) localStorage.setItem(STUDENT_KEY, JSON.stringify(s));
+    else localStorage.removeItem(STUDENT_KEY);
+  } catch { /* ignore */ }
+}
+
+/** Temporary password handed to a student once (on approval / reset).
+ *  Always a 6-digit number (first digit never 0) — easy to type on a phone.
+ *  The student is told to change it after the first login. */
+export function generateTempPassword(): string {
+  return String(100000 + Math.floor(Math.random() * 900000));
+}
+
+export interface StudentLoginResult { ok: boolean; student?: StudentSession; error?: string; }
+
+const STUDENT_LOGIN_ERRORS: Record<string, string> = {
+  not_found: "এই রোল নম্বরের কোনো শিক্ষার্থী পাওয়া যায়নি।",
+  inactive: "আপনার ভর্তি এখন সক্রিয় নয় — অফিসে যোগাযোগ করুন।",
+  no_password: "আপনার পাসওয়ার্ড এখনো সেট করা হয়নি — অফিসে যোগাযোগ করুন।",
+  wrong_password: "রোল নম্বর বা পাসওয়ার্ড ভুল হয়েছে।",
+};
+
+/** Roll-number login. Supabase mode calls the 021 student_login RPC
+ *  (server-side bcrypt check); demo mode checks the seeded demo password
+ *  ("123456" for every demo student — demo only, never a real password). */
+export async function studentLogin(roll: string, password: string): Promise<StudentLoginResult> {
+  const cleanRoll = roll.trim();
+  if (!cleanRoll || !password) return { ok: false, error: "রোল নম্বর ও পাসওয়ার্ড দিন।" };
+  if (isConfigured && supabase) {
+    try {
+      const { data, error } = await supabase.rpc("student_login", { p_roll: cleanRoll, p_password: password });
+      if (error) return { ok: false, error: "লগইন করা যায়নি (" + error.message + ") — হয়তো ডাটাবেজে 021 মাইগ্রেশন এখনো চালানো হয়নি।" };
+      const r: any = data;
+      if (!r || !r.ok) return { ok: false, error: STUDENT_LOGIN_ERRORS[String(r?.error || "wrong_password")] || "রোল নম্বর বা পাসওয়ার্ড ভুল হয়েছে।" };
+      return {
+        ok: true,
+        student: {
+          id: String(r.student_id), student_id: String(r.student_code || r.student_id),
+          full_name: String(r.full_name || ""), registration_no: String(r.registration_no || cleanRoll),
+          batch_id: String(r.batch_id || ""), logged_in_at: new Date().toISOString(),
+        },
+      };
+    } catch (e: any) { return { ok: false, error: e?.message || "লগইন করা যায়নি।" }; }
+  }
+  // Demo mode (no Supabase): match roll against the local demo students.
+  const d = getDB();
+  const needle = cleanRoll.toUpperCase();
+  const s = d.students.find((x) => (x.registration_no || "").toUpperCase() === needle || (x.student_id || "").toUpperCase() === needle);
+  if (!s) return { ok: false, error: STUDENT_LOGIN_ERRORS.not_found };
+  if (s.status !== "active") return { ok: false, error: STUDENT_LOGIN_ERRORS.inactive };
+  if (password !== (s.demo_password ?? "123456")) return { ok: false, error: STUDENT_LOGIN_ERRORS.wrong_password };
+  return {
+    ok: true,
+    student: {
+      id: s.id, student_id: s.student_id, full_name: s.full_name,
+      registration_no: s.registration_no || s.student_id,
+      batch_id: s.batch_id || "", logged_in_at: new Date().toISOString(),
+    },
+  };
+}
+
+/** Student changes their own password (old password is the authorisation).
+ *  Supabase mode uses the 021 RPC; demo mode checks/updates demo_password. */
+export async function studentChangePassword(studentId: string, oldPw: string, newPw: string): Promise<{ ok: boolean; error?: string }> {
+  if (!newPw || newPw.length < 6) return { ok: false, error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" };
+  if (isConfigured && supabase) {
+    try {
+      const { data, error } = await supabase.rpc("student_change_password", { p_student_id: studentId, p_old: oldPw, p_new: newPw });
+      if (error) return { ok: false, error: "পাসওয়ার্ড বদলানো যায়নি (" + error.message + ")।" };
+      const r: any = data;
+      if (!r || !r.ok) {
+        return { ok: false, error: r?.error === "wrong_password" ? "পুরনো পাসওয়ার্ড ভুল হয়েছে।" : r?.error === "no_password" ? "আপনার পাসওয়ার্ড এখনো সেট করা হয়নি — অফিসে যোগাযোগ করুন।" : "পাসওয়ার্ড বদলানো যায়নি।" };
+      }
+      return { ok: true };
+    } catch (e: any) { return { ok: false, error: e?.message || "পাসওয়ার্ড বদলানো যায়নি।" }; }
+  }
+  let ok = false;
+  mutate((d) => {
+    const s = d.students.find((x) => x.id === studentId);
+    if (s && (s.demo_password ?? "123456") === oldPw) { s.demo_password = newPw; ok = true; }
+  });
+  return ok ? { ok: true } : { ok: false, error: "পুরনো পাসওয়ার্ড ভুল হয়েছে।" };
+}
+
+/** Staff sets/resets a student's password (approval flow + reset flow).
+ *  Supabase mode calls the 021 RPC (it refuses non-staff callers itself);
+ *  demo mode stores it as the demo student's demo_password. Never throws. */
+export async function setStudentPassword(studentId: string, password: string): Promise<boolean> {
+  if (!password || password.length < 6) return false;
+  if (isConfigured && supabase) {
+    try {
+      const { data, error } = await supabase.rpc("set_student_password", { p_student_id: studentId, p_password: password });
+      if (error) return false;
+      return data === true;
+    } catch { return false; }
+  }
+  let ok = false;
+  mutate((d) => {
+    const s = d.students.find((x) => x.id === studentId);
+    if (s) { s.demo_password = password; ok = true; }
+  });
+  return ok;
+}
+
+/** Server-side scoring for roll-number logins (migration 021). The 010 RPC
+ *  needs auth.uid(), which a student session does not have — this RPC scores
+ *  the same way but identifies the student by id. Returns null when
+ *  unavailable so the caller can fall back to the legacy client path. */
+export async function submitQuizAttemptSecureForStudent(quizId: string, studentId: string, answers: number[]): Promise<SecureQuizResult | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("submit_quiz_attempt_student", { p_quiz_id: quizId, p_student_id: studentId, p_answers: answers });
+    if (error || !data) return null;
+    const r: any = data;
+    return { score: Number(r.score ?? 0), total: Number(r.total ?? 0), correct: Number(r.correct ?? 0), total_q: Number(r.total_q ?? 0), passed: !!r.passed };
+  } catch { return null; }
+}
+
+/** Resolve "me as a student" from whichever login is active. A roll-number
+ *  student session wins (exact student id); otherwise fall back to the
+ *  Supabase-auth matching used before (login email, then full name, then the
+ *  admission application by email/mobile). */
+export function findStudentByIdentity(db: DB, session: Session | null, studentSession?: StudentSession | null): Student | undefined {
+  if (studentSession) {
+    const byId = db.students.find((s) => s.id === studentSession.id);
+    if (byId) return byId;
+    const byRoll = db.students.find((s) => (s.registration_no || "").toUpperCase() === studentSession.registration_no.toUpperCase() || s.student_id === studentSession.student_id);
+    if (byRoll) return byRoll;
+  }
+  if (!session) return undefined;
+  const em = (session.user.email || "").toLowerCase();
+  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
+  if (em) {
+    const byEmail = db.students.find((s) => s.email?.toLowerCase() === em);
+    if (byEmail) return byEmail;
+    const adm = db.admissions.find((a) => a.email?.toLowerCase() === em);
+    if (adm) {
+      const byAdm = db.students.find((s) => s.admission_id === adm.id || s.mobile === adm.mobile);
+      if (byAdm) return byAdm;
+    }
+  }
+  if (fullName) {
+    const byName = db.students.find((s) => s.full_name === fullName);
+    if (byName) return byName;
+  }
+  return undefined;
+}

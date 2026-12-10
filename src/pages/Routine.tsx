@@ -10,6 +10,7 @@ import {
   saveClassRoutineToSupabase,
   deleteClassRoutineFromSupabase,
   routineConflicts,
+  findStudentByIdentity,
   type DB,
 } from "../lib/store";
 import type { ClassRoutine } from "../lib/demo";
@@ -48,7 +49,7 @@ const emptyForm = {
 };
 
 export default function Routine() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [view, setView] = useState<"week" | "table">("week");
@@ -65,19 +66,18 @@ export default function Routine() {
   }, []);
 
   const staff = isStaffRole(roles);
-  const email = (session?.user.email || "").trim().toLowerCase();
 
-  // Logged-in student's batch: match db.students by email, then fall back to
-  // the student's first (active preferred) enrollment; then student.batch_id.
+  // Logged-in student's batch: a roll-number session identifies the student
+  // directly; otherwise match db.students by email, then fall back to the
+  // student's first (active preferred) enrollment; then student.batch_id.
   // No match -> "" (all batches). Staff see all batches regardless.
   const myBatchId = useMemo(() => {
-    if (!email) return "";
-    const student = db.students.find((s) => (s.email || "").trim().toLowerCase() === email);
-    if (!student) return "";
-    const ens = db.enrollments.filter((e) => e.student_id === student.id);
+    const me = findStudentByIdentity(db, session, student);
+    if (!me) return "";
+    const ens = db.enrollments.filter((e) => e.student_id === me.id);
     const active = ens.find((e) => e.status === "active") || ens[0];
-    return active?.batch_id || student.batch_id || "";
-  }, [db, email]);
+    return active?.batch_id || me.batch_id || "";
+  }, [db, session, student]);
 
   // Default the batch filter to the student's own batch once it is known.
   // Runs only once so it never overrides a manual choice afterwards.
@@ -89,7 +89,7 @@ export default function Routine() {
   }, [myBatchId, batchAutoSet]);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
 
   const batchName = (id: string) => {
     const b = db.batches.find((x) => x.id === id);

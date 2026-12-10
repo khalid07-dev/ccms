@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { supabase, isConfigured } from "../lib/supabase";
-import { getDB, loadFromSupabase, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { bnNum, todayISO, type Exam, type ExamResult } from "../lib/demo";
 import { canPerm } from "../lib/permissions";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
@@ -63,7 +63,7 @@ async function saveMarksToSupabase(examId: string, rows: { student_id: string; m
 }
 
 export default function Exams() {
-  const { session, roles, loading, perms } = useAuth();
+  const { session, roles, loading, perms, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [exams, setExams] = useState<Exam[]>(getDB().exams);
@@ -95,18 +95,16 @@ export default function Exams() {
   useEffect(() => { mutate((d) => { d.exams = exams; d.examResults = results; }); setDb({ ...getDB() }); }, [exams, results]);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   // Perm gate (Phase D): super_admin always passes; an admin needs
   // can_exams. Teachers keep access — they create exams and enter marks —
   // and students keep access to their own result dashboard below (Phase D
   // part B); accountants / guardians are sent back to the dashboard.
-  if (!canPerm(perms, "can_exams", roles) && !roles.includes("teacher") && !roles.includes("student")) return <Navigate to="/dashboard" replace />;
+  if (!canPerm(perms, "can_exams", roles) && !roles.includes("teacher") && !roles.includes("student") && !isStudentSession) return <Navigate to="/dashboard" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
 
-  // Current student (same matching as quiz eligibility: email, then full name).
-  const email = (session.user.email || "").toLowerCase();
-  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-  const me = db.students.find((s) => (s.email && s.email.toLowerCase() === email) || (fullName && s.full_name === fullName));
+  // Current student (roll-number session first, then email / full name).
+  const me = findStudentByIdentity(db, session, student);
   const myCourseIds = useMemo(() => {
     if (!me) return new Set<string>();
     const ids = new Set<string>();

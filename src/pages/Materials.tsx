@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { supabase, isConfigured } from "../lib/supabase";
-import { getDB, loadFromSupabase, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
 
 const BUCKET = "course-materials";
@@ -61,7 +61,7 @@ async function deleteMaterialFromSupabase(m: LMSMaterial): Promise<boolean> {
 }
 
 export default function Materials() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [items, setItems] = useState<LMSMaterial[]>(getDB().materials.map((m) => ({ id: m.id, title: m.title, subject: m.subject, type: (m.type === "ভিডিও" || m.type === "video" ? "video" : m.type === "প্রশ্নপত্র" ? "other" : "pdf") as MatType, file_url: m.url, source: "legacy" as const, created_at: m.created_at })));
@@ -94,11 +94,10 @@ export default function Materials() {
   useEffect(() => { mutate((d) => { d.materials = items.filter((m) => m.source === "legacy").map((m) => ({ id: m.id, title: m.title, subject: m.subject, type: typeLabel(m.type, "bn"), url: m.file_url, created_at: m.created_at })); }); }, [items]);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
 
-  const email = (session.user.email || "").toLowerCase();
-  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-  const me = db.students.find((s) => (s.email && s.email.toLowerCase() === email) || (fullName && s.full_name === fullName));
+  // "Me as a student": roll-number session first, then email / full name.
+  const me = findStudentByIdentity(db, session, student);
   const myCourseIds = useMemo(() => {
     if (!me) return new Set<string>();
     const ids = new Set<string>();

@@ -8,14 +8,14 @@ import { bnNum, todayISO } from "../lib/demo";
 import { Card, Empty } from "../components/ui";
 
 export default function QuizLeaderboard() {
-  const { session, loading } = useAuth();
+  const { session, loading, student } = useAuth();
   const { t, lang } = useLang();
   const db = getDB();
   const [batchId, setBatchId] = useState("");
   const [mode, setMode] = useState<"daily" | "overall">("daily");
   const date = mode === "daily" ? todayISO() : "";
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
   const rows = leaderboard(db, batchId, date);
   return (
     <div className="space-y-5">

@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { AuthProvider } from "./contexts/AuthContext";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { LangProvider } from "./contexts/LangContext";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
@@ -32,6 +32,16 @@ import Finance from "./pages/Finance";
 import QuestionBank from "./pages/QuestionBank";
 import QuizResults from "./pages/QuizResults";
 
+// Staff-only routes: a roll-number student session is sent back to the
+// student dashboard instead of ever seeing a staff page. (The Layout nav
+// already hides these links; this is the route-level enforcement.)
+function StaffOnly({ children }: { children: React.ReactElement }) {
+  const { isStudentSession, loading } = useAuth();
+  if (loading) return <div className="min-h-screen grid place-items-center text-slate-500">লোড হচ্ছে…</div>;
+  if (isStudentSession) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -43,32 +53,32 @@ export default function App() {
             <Route path="/admission" element={<Admission />} />
             <Route element={<Layout />}>
               <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/admissions" element={<Admissions />} />
+              <Route path="/admissions" element={<StaffOnly><Admissions /></StaffOnly>} />
               <Route path="/students" element={<Students />} />
               <Route path="/students/:id" element={<Students />} />
-              <Route path="/teachers" element={<Teachers />} />
-              <Route path="/courses" element={<Courses />} />
+              <Route path="/teachers" element={<StaffOnly><Teachers /></StaffOnly>} />
+              <Route path="/courses" element={<StaffOnly><Courses /></StaffOnly>} />
               <Route path="/routine" element={<Routine />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/exams" element={<Exams />} />
               <Route path="/fees" element={<Fees />} />
               <Route path="/quiz" element={<QuizList />} />
-              <Route path="/quiz/new" element={<QuizCreate />} />
-              <Route path="/quiz/question-bank" element={<QuestionBank />} />
-              <Route path="/quiz/results" element={<QuizResults />} />
+              <Route path="/quiz/new" element={<StaffOnly><QuizCreate /></StaffOnly>} />
+              <Route path="/quiz/question-bank" element={<StaffOnly><QuestionBank /></StaffOnly>} />
+              <Route path="/quiz/results" element={<StaffOnly><QuizResults /></StaffOnly>} />
               <Route path="/quiz/leaderboard" element={<QuizLeaderboard />} />
               <Route path="/quiz/:id" element={<QuizTake />} />
-              <Route path="/admins" element={<Admins />} />
-              <Route path="/permissions" element={<Permissions />} />
-              <Route path="/cms" element={<CMS />} />
-              <Route path="/finance" element={<Finance />} />
+              <Route path="/admins" element={<StaffOnly><Admins /></StaffOnly>} />
+              <Route path="/permissions" element={<StaffOnly><Permissions /></StaffOnly>} />
+              <Route path="/cms" element={<StaffOnly><CMS /></StaffOnly>} />
+              <Route path="/finance" element={<StaffOnly><Finance /></StaffOnly>} />
               <Route path="/materials" element={<Materials />} />
               <Route path="/assignments" element={<Assignments />} />
-              <Route path="/search" element={<Search />} />
-              <Route path="/activity-log" element={<ActivityLog />} />
+              <Route path="/search" element={<StaffOnly><Search /></StaffOnly>} />
+              <Route path="/activity-log" element={<StaffOnly><ActivityLog /></StaffOnly>} />
               <Route path="/notices" element={<Notices />} />
-              <Route path="/reports" element={<Reports />} />
-              <Route path="/settings" element={<Settings />} />
+              <Route path="/reports" element={<StaffOnly><Reports /></StaffOnly>} />
+              <Route path="/settings" element={<StaffOnly><Settings /></StaffOnly>} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

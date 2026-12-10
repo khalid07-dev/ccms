@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { supabase, isConfigured } from "../lib/supabase";
-import { getDB, loadFromSupabase, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, uid, findStudentByIdentity, type DB } from "../lib/store";
 import { bnNum, todayISO } from "../lib/demo";
 import { Card, Empty, inputCls, btnPrimary, btnGhost, Badge } from "../components/ui";
 
@@ -68,7 +68,7 @@ async function uploadToBucket(file: File): Promise<{ url: string | null; bucketM
 }
 
 export default function Assignments() {
-  const { session, roles, loading } = useAuth();
+  const { session, roles, loading, student } = useAuth();
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [assignments, setAssignments] = useState<Assignment[]>(() => loadLocal().assignments);
@@ -104,11 +104,10 @@ export default function Assignments() {
   useEffect(() => { saveLocal(assignments, submissions); }, [assignments, submissions]);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session && !student) return <Navigate to="/login" replace />;
 
-  const email = (session.user.email || "").toLowerCase();
-  const fullName = ((session.user.user_metadata as any)?.full_name || "").trim();
-  const me = db.students.find((s) => (s.email && s.email.toLowerCase() === email) || (fullName && s.full_name === fullName));
+  // "Me as a student": roll-number session first, then email / full name.
+  const me = findStudentByIdentity(db, session, student);
   const myBatchIds = useMemo(() => {
     if (!me) return new Set<string>();
     const ids = new Set<string>();

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, approveAdmissionRPC, mutate, uid, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, approveAdmissionRPC, mutate, uid, generateTempPassword, setStudentPassword, type DB } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { Card, Badge, Empty, btnPrimary, btnGhost, inputCls } from "../components/ui";
 import { Navigate } from "react-router-dom";
@@ -41,6 +41,11 @@ export default function Admissions() {
   const [confirm, setConfirm] = useState("");
   const [note, setNote] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Shown ONCE right after an approval: the new student's roll number +
+  // temporary login password. Never written to a file or log — the admin
+  // copies it and gives it to the student (who should change it on first login).
+  const [loginInfo, setLoginInfo] = useState<{ name: string; roll: string; password: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
@@ -86,23 +91,34 @@ export default function Admissions() {
       setNote(t("অনুমোদনের আগে একটি ব্যাচ বেছে নিন।", "Choose a batch before approving."));
       return;
     }
-    setBusyId(a.id); setNote(""); setConfirm("");
+    setBusyId(a.id); setNote(""); setConfirm(""); setLoginInfo(null); setCopied(false);
     const ok = await approveAdmissionRPC(a.id);
     if (!ok) {
       setNote(t("অনুমোদন করা যায়নি — আবেদনটি আর অপেক্ষমাণ নেই বা সংযোগে সমস্যা হয়েছে।", "Could not approve — the application is no longer pending or the connection failed."));
       setBusyId(null); refresh(); return;
     }
     // Find the student the RPC (or demo fallback) just created.
-    let newStudent = null as null | { id: string; student_id: string };
+    let newStudent = null as null | { id: string; student_id: string; registration_no?: string };
     if (isConfigured && supabase) {
       try {
-        const { data } = await supabase.from("students").select("id, student_id").eq("admission_id", a.id).single();
-        if (data) newStudent = { id: data.id as string, student_id: data.student_id as string };
+        const { data } = await supabase.from("students").select("id, student_id, registration_no").eq("admission_id", a.id).single();
+        if (data) newStudent = { id: data.id as string, student_id: data.student_id as string, registration_no: (data as any).registration_no as string | undefined };
       } catch { /* fall through to the local copy */ }
     }
     if (!newStudent) {
       const local = getDB().students.find((s) => s.admission_id === a.id);
-      if (local) newStudent = { id: local.id, student_id: local.student_id };
+      if (local) newStudent = { id: local.id, student_id: local.student_id, registration_no: local.registration_no };
+    }
+    // Student login credentials: the student can only log in AFTER approval,
+    // with this roll number + a temporary password set here (migration 021).
+    if (newStudent) {
+      const tempPw = generateTempPassword();
+      const pwOk = await setStudentPassword(newStudent.id, tempPw);
+      if (pwOk) {
+        setLoginInfo({ name: a.student_name, roll: newStudent.registration_no || newStudent.student_id, password: tempPw });
+      } else {
+        setNote(t("ভর্তি অনুমোদিত হয়েছে, কিন্তু লগইন পাসওয়ার্ড সেট করা যায়নি — ডাটাবেজে 021 মাইগ্রেশন চালানো হয়েছে কি না দেখুন, অথবা শিক্ষার্থীর প্রোফাইল থেকে পাসওয়ার্ড সেট করুন।", "Approved, but the login password could not be set — check that migration 021 has been run in the database, or set the password from the student's profile."));
+      }
     }
     // Reload so the approved status + new student arrive from Supabase.
     await loadFromSupabase();
@@ -162,6 +178,20 @@ export default function Admissions() {
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-navy">{t("ভর্তি তালিকা", "Admissions")}</h1>
       {confirm && <p className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2">{confirm}</p>}
+      {loginInfo && (
+        <div className="bg-sky-50 border border-sky-300 rounded-xl px-4 py-3">
+          <p className="font-bold text-navy">{t("এই শিক্ষার্থীর লগইন তথ্য — একবারই দেখানো হচ্ছে", "This student's login details — shown only once")}</p>
+          <p className="text-sm mt-2">{t("নাম:", "Name:")} <b>{loginInfo.name}</b></p>
+          <p className="text-sm">{t("রোল নম্বর:", "Roll number:")} <b className="text-lg tracking-wide">{loginInfo.roll}</b></p>
+          <p className="text-sm">{t("অস্থায়ী পাসওয়ার্ড:", "Temporary password:")} <b className="text-lg tracking-widest">{loginInfo.password}</b></p>
+          <p className="text-sm text-slate-600 mt-1">{t("শিক্ষার্থীকে এই তথ্য জানিয়ে দিন; প্রথম লগইনে পাসওয়ার্ড বদলে নিতে বলুন।", "Share these details with the student, and ask them to change the password after the first login.")}</p>
+          <button
+            onClick={() => { navigator.clipboard?.writeText(`${t("রোল নম্বর", "Roll number")}: ${loginInfo.roll}\n${t("পাসওয়ার্ড", "Password")}: ${loginInfo.password}`); setCopied(true); }}
+            className="mt-2 bg-navy text-white px-4 py-1.5 rounded-lg text-sm font-semibold"
+          >{copied ? t("কপি হয়েছে ✓", "Copied ✓") : t("কপি করুন", "Copy")}</button>
+          <button onClick={() => setLoginInfo(null)} className="mt-2 ml-2 border px-4 py-1.5 rounded-lg text-sm">{t("লুকান", "Hide")}</button>
+        </div>
+      )}
       {note && <p className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">{note}</p>}
       <div className="flex gap-2 flex-wrap items-center">
         {["all", "pending", "approved", "rejected"].map((f) => (
