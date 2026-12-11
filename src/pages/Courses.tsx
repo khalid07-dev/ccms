@@ -10,6 +10,7 @@ import {
 import { bdt, bnNum, type Batch, type Course, type CourseCustomField } from "../lib/demo";
 import { supabase, isConfigured } from "../lib/supabase";
 import { Card, Badge, Empty, inputCls, btnPrimary, btnGhost } from "../components/ui";
+import { ResponsivePicture } from "../components/ResponsivePicture";
 import { isAdminRole } from "../components/Layout";
 
 // DB migration 001 has description / thumbnail_url / duration columns on
@@ -497,7 +498,7 @@ export default function Courses() {
                   return (
                     <Card key={c.id}>
                       <div className="flex flex-col sm:flex-row gap-4">
-                        {thumb && <img src={thumb} alt="" className="w-full sm:w-32 h-24 object-cover rounded-lg shrink-0" />}
+                        {thumb && <ResponsivePicture src={thumb} alt="" className="w-full sm:w-32 h-24 object-cover rounded-lg shrink-0" sizes="(max-width: 640px) 90vw, 128px" />}
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <button className="font-bold text-left hover:underline" onClick={() => setDetailId(c.id)}>{lang === "bn" ? c.title_bn : c.title_en}</button>
@@ -558,7 +559,7 @@ export default function Courses() {
                         {thumbUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload an image from your device")}
                         <input type="file" accept="image/*" className="hidden" disabled={thumbUploading} onChange={(e) => uploadImage(e)} />
                       </label>
-                      {form.thumbnailUrl && <img src={form.thumbnailUrl} alt="" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
+                      {form.thumbnailUrl && <img src={form.thumbnailUrl} alt="" loading="lazy" decoding="async" className="mt-2 aspect-video w-full object-cover object-center rounded-lg bg-slate-100" />}
                     </div>
                     {uploadNote && <p className="text-sm text-slate-500">{uploadNote}</p>}
                     <div><label className="text-sm font-medium">{t("মেয়াদ", "Duration")}</label><input className={inputCls} value={form.duration} onChange={(e) => setF("duration", e.target.value)} placeholder={t("যেমন: ৬ মাস", "e.g. 6 months")} /></div>
@@ -794,7 +795,7 @@ function CourseDetail(props: {
         {staff && <button className={btnGhost + " text-red-600"} onClick={onDelete}>{t("মুছুন", "Delete")}</button>}
       </div>
       <Card>
-        {c.banner_image_url && <img src={c.banner_image_url} alt="" className="w-full h-48 object-cover rounded-xl mb-4" />}
+        {c.banner_image_url && <img src={c.banner_image_url} alt="" loading="lazy" decoding="async" className="w-full h-48 object-cover rounded-xl mb-4" />}
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xl font-bold">{lang === "bn" ? c.title_bn : c.title_en}</h2>
           {c.sample && <span className="text-xs bg-amber-100 text-amber-800 font-semibold px-2 py-0.5 rounded">{t("নমুনা কোর্স", "SAMPLE")}</span>}

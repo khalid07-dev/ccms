@@ -925,6 +925,64 @@ export async function fetchMyAcademicData(studentId: string): Promise<MyAcademic
   } catch { return null; }
 }
 
+/** Public homepage "এক নজরে" stats (migration 027). A logged-out visitor
+ *  reads Supabase as ANON and cannot read teachers / students / exams /
+ *  batches, so the homepage stats used to show the built-in demo seed
+ *  (০ শিক্ষক, ৫ শিক্ষার্থী, ৩ ব্যাচ, ২ পরীক্ষা) instead of the real live
+ *  counts. get_public_stats() returns COUNTS ONLY — no names, no personal
+ *  data — so the public page never needs anon SELECT on those tables.
+ *  Returns null when the RPC is unavailable (027 not run yet / offline);
+ *  callers must then show only figures that have a live source and hide
+ *  the rest — never demo-seed numbers as if they were real. */
+export interface PublicStats {
+  teachers: number; students: number; batches: number; exams: number; courses: number;
+}
+
+export async function fetchPublicStats(): Promise<PublicStats | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc("get_public_stats");
+    if (error || !data) return null;
+    const r: any = data;
+    if (!r || r.ok !== true) return null;
+    return {
+      teachers: Number(r.teachers ?? 0),
+      students: Number(r.students ?? 0),
+      batches: Number(r.batches ?? 0),
+      exams: Number(r.exams ?? 0),
+      courses: Number(r.courses ?? 0),
+    };
+  } catch { return null; }
+}
+
+/** Published quizzes for the PUBLIC homepage "পরবর্তী কন্টেস্ট কুইজ" card,
+ *  read directly from Supabase (anon policy from 023 allows published
+ *  quizzes only). The card must never be computed from db.quizzes: before
+ *  loadFromSupabase finishes, db holds the demo seed, whose physics quiz
+ *  (q1, date = today, no window) always renders as "live" — on 2026-12-11
+ *  the homepage showed that demo quiz as চলমান. This helper returns only
+ *  live published rows (minimal fields: the card needs title / date /
+ *  window only); null on any failure, so callers show "no upcoming quiz"
+ *  instead of a demo quiz. */
+export async function fetchPublicQuizzes(): Promise<Quiz[] | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("quizzes")
+      .select("id,title,subject,quiz_date,start_at,end_at,is_active")
+      .eq("is_published", true)
+      .order("quiz_date", { ascending: true })
+      .limit(50);
+    if (error || !data) return null;
+    return data.map((x: any) => ({
+      id: String(x.id), title: String(x.title || ""), subject: String(x.subject || ""),
+      batch_id: "", date: String(x.quiz_date || "").slice(0, 10), time_limit_min: 0,
+      questions: [], is_active: x.is_active !== false,
+      start_at: x.start_at || undefined, end_at: x.end_at || undefined,
+    }));
+  } catch { return null; }
+}
+
 export function saveStudentSession(s: StudentSession | null) {
   try {
     if (s) localStorage.setItem(STUDENT_KEY, JSON.stringify(s));

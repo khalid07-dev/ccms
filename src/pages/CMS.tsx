@@ -199,7 +199,7 @@ function ContentTab({ tab, sections, items, setContents, editing, setEditing, se
                 : <Badge tone="amber">{t("খসড়া", "Draft")}</Badge>}
             </div>
             {c.body && <p className="text-sm text-slate-600 mt-1 line-clamp-2">{c.body}</p>}
-            {c.image_url && <img src={c.image_url} alt={c.title} className="mt-2 h-20 w-32 object-cover rounded-lg bg-slate-100" />}
+            {c.image_url && <img src={c.image_url} alt={c.title} loading="lazy" decoding="async" className="mt-2 h-20 w-32 object-cover rounded-lg bg-slate-100" />}
             <div className="mt-2 flex gap-2 flex-wrap">
               <button className={btnGhost} onClick={() => startEdit(c)}>{t("সম্পাদনা", "Edit")}</button>
               <button className={btnGhost} onClick={() => togglePublish(c)}>{c.is_published ? t("আনপাবলিশ", "Unpublish") : t("প্রকাশ করুন", "Publish")}</button>
@@ -234,7 +234,7 @@ function ContentTab({ tab, sections, items, setContents, editing, setEditing, se
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f, (u) => setForm((p) => ({ ...p, image_url: u }))); e.target.value = ""; }} />
               {uploading && <p className="text-xs text-slate-500 mt-1">{t("আপলোড হচ্ছে...", "Uploading...")}</p>}
               {uploadNote && <p className="text-xs text-slate-500 mt-1">{uploadNote}</p>}
-              {form.image_url && <img src={form.image_url} alt="" className="mt-2 h-24 w-full max-w-xs object-cover rounded-lg bg-slate-100" />}
+              {form.image_url && <img src={form.image_url} alt="" loading="lazy" decoding="async" className="mt-2 h-24 w-full max-w-xs object-cover rounded-lg bg-slate-100" />}
             </div>
             <label className="text-sm font-medium">{t("লিংক (ঐচ্ছিক)", "Link (optional)")}</label>
             <input className={inputCls} placeholder={t("লিংকের ঠিকানা লিখুন", "Enter the link address")} value={form.link_url} onChange={(e) => setForm({ ...form, link_url: e.target.value })} />
@@ -352,7 +352,7 @@ function TestimonialTab({ testimonials, setTestimonials, editing, setEditing, se
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f, (u) => setForm((p) => ({ ...p, photo_url: u }))); e.target.value = ""; }} />
               {uploading && <p className="text-xs text-slate-500 mt-1">{t("আপলোড হচ্ছে...", "Uploading...")}</p>}
               {uploadNote && <p className="text-xs text-slate-500 mt-1">{uploadNote}</p>}
-              {form.photo_url && <img src={form.photo_url} alt="" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
+              {form.photo_url && <img src={form.photo_url} alt="" loading="lazy" decoding="async" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} /> {t("প্রকাশিত", "Published")}</label>
             <div className="flex gap-2">

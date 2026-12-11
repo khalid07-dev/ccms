@@ -274,7 +274,7 @@ export default function Teachers() {
   }
 
   const avatar = (x: Teacher, size = "w-10 h-10") => x.photo_url
-    ? <img src={x.photo_url} alt={x.full_name} className={`${size} rounded-full object-cover`} />
+    ? <img src={x.photo_url} alt={x.full_name} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
     : <div className={`${size} rounded-full bg-royal/10 text-royal grid place-items-center font-bold`}>{x.full_name?.[0] || "?"}</div>;
 
   return (
@@ -323,7 +323,7 @@ export default function Teachers() {
                     {photoUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ছবি আপলোড করুন", "Upload a photo from your device")}
                     <input type="file" accept="image/*" className="hidden" disabled={photoUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhotoUpload(f); e.target.value = ""; }} />
                   </label>
-                  {form.photo_url && <img src={form.photo_url} alt="" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
+                  {form.photo_url && <img src={form.photo_url} alt="" loading="lazy" decoding="async" className="mt-2 w-14 h-14 rounded-full object-cover bg-slate-100" />}
                   {photoNote && <p className="text-xs text-slate-500 mt-1">{photoNote}</p>}
                 </div>
                 <div className="sm:col-span-2">

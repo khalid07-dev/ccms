@@ -176,7 +176,7 @@ export default function Settings() {
               {logoUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে লোগো আপলোড করুন", "Upload a logo from your device")}
               <input type="file" accept="image/*" className="hidden" disabled={logoUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImageUpload(f, "logo_url"); e.target.value = ""; }} />
             </label>
-            {form.logo_url && <img src={form.logo_url} alt="" className="mt-2 h-14 w-auto max-w-full object-contain rounded-lg bg-slate-100 px-2" />}
+            {form.logo_url && <img src={form.logo_url} alt="" loading="lazy" decoding="async" className="mt-2 h-14 w-auto max-w-full object-contain rounded-lg bg-slate-100 px-2" />}
           </div>
           <label className="text-sm font-medium">{t("ফেভিকন", "Favicon")}</label>
           <div>
@@ -184,7 +184,7 @@ export default function Settings() {
               {faviconUploading ? t("আপলোড হচ্ছে…", "Uploading…") : t("ডিভাইস থেকে ফেভিকন আপলোড করুন", "Upload a favicon from your device")}
               <input type="file" accept="image/*" className="hidden" disabled={faviconUploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImageUpload(f, "favicon_url"); e.target.value = ""; }} />
             </label>
-            {form.favicon_url && <img src={form.favicon_url} alt="" className="mt-2 h-8 w-8 object-contain rounded bg-slate-100" />}
+            {form.favicon_url && <img src={form.favicon_url} alt="" loading="lazy" decoding="async" className="mt-2 h-8 w-8 object-contain rounded bg-slate-100" />}
             {uploadNote && <p className="text-xs text-slate-500 mt-2">{uploadNote}</p>}
           </div>
           <label className="text-sm font-medium">{t("ফোন", "Phone")}</label>

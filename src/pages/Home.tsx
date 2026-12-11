@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
-import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, formatDhakaTime, type DB } from "../lib/store";
-import type { Course } from "../lib/demo";
+import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, formatDhakaTime, fetchPublicStats, fetchPublicQuizzes, type DB, type PublicStats } from "../lib/store";
+import { srcSetFor } from "../lib/responsiveImages";
+import { ResponsivePicture } from "../components/ResponsivePicture";
+import type { Course, Quiz } from "../lib/demo";
 import { bnNum } from "../lib/demo";
 import { loadCMSContents, loadTestimonialsWithStatus, type WebsiteContent, type Testimonial } from "../lib/cms";
 
@@ -23,16 +25,17 @@ const SERVICES: [string, string, any, string][] = [
   ["বিশ্ববিদ্যালয় ভর্তি", "University Admission", GraduationCap, "from-red-500 to-rose-500"],
 ];
 
-// "At a Glance" stats — LIVE counts from the loaded data, never hardcoded.
-// (The old version claimed "৬+ কোর্স" while only 4 courses existed.)
-// Only figures that have a live source are shown: teachers, courses,
-// students, batches and exams.
-const liveStats = (db: DB): [string, string, string, string][] => [
-  [bnNum(db.teachers.length, "bn"), bnNum(db.teachers.length, "en"), "বিশেষজ্ঞ শিক্ষক", "Expert Teachers"],
-  [bnNum(db.courses.filter((c) => c.is_published !== false).length, "bn"), bnNum(db.courses.filter((c) => c.is_published !== false).length, "en"), "কোর্স", "Courses"],
-  [bnNum(db.students.length, "bn"), bnNum(db.students.length, "en"), "শিক্ষার্থী", "Students"],
-  [bnNum(db.batches.length, "bn"), bnNum(db.batches.length, "en"), "ব্যাচ", "Batches"],
-  [bnNum(db.exams.length, "bn"), bnNum(db.exams.length, "en"), "পরীক্ষা", "Exams"],
+// "At a Glance" stats — LIVE counts from the get_public_stats RPC
+// (migration 027), never hardcoded and never the demo seed. The old version
+// counted db.teachers/students/batches/exams, which a logged-out visitor
+// cannot read as anon — so the public homepage showed demo numbers
+// (০ শিক্ষক, ৫ শিক্ষার্থী, ৩ ব্যাচ, ২ পরীক্ষা) instead of the real ones.
+const publicStatsTiles = (s: PublicStats): [string, string, string, string][] => [
+  [bnNum(s.teachers, "bn"), bnNum(s.teachers, "en"), "বিশেষজ্ঞ শিক্ষক", "Expert Teachers"],
+  [bnNum(s.courses, "bn"), bnNum(s.courses, "en"), "কোর্স", "Courses"],
+  [bnNum(s.students, "bn"), bnNum(s.students, "en"), "শিক্ষার্থী", "Students"],
+  [bnNum(s.batches, "bn"), bnNum(s.batches, "en"), "ব্যাচ", "Batches"],
+  [bnNum(s.exams, "bn"), bnNum(s.exams, "en"), "পরীক্ষা", "Exams"],
 ];
 
 // Truncate a description at a WORD boundary (never mid-word) for the card
@@ -95,11 +98,31 @@ export default function Home() {
   // available, otherwise the built-in demo seed. Add a course in the
   // dashboard and it appears here; delete it there and it disappears.
   const [db, setDb] = useState<DB>(() => getDB());
-  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // Whether the Supabase load finished (courses read is anon-readable, so
+  // once this is true the courses figure below is a live figure).
+  const [dbLoaded, setDbLoaded] = useState(false);
+  // Public stats from the 027 RPC (counts only). While loading, show a
+  // loading placeholder — never demo-seed numbers. On RPC failure, only
+  // the courses figure (live courses read) is shown and the other four
+  // stats are hidden entirely.
+  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
+  const [statsState, setStatsState] = useState<"loading" | "ready" | "error">("loading");
+  // Published quizzes read DIRECTLY from Supabase for the next-quiz card
+  // (null = still loading). db.quizzes must NOT be used here: before the
+  // Supabase load finishes it holds the demo seed, whose physics quiz
+  // (date = today, no window) always renders as "live" — on 2026-12-11 the
+  // homepage showed that demo quiz as চলমান.
+  const [liveQuizzes, setLiveQuizzes] = useState<Quiz[] | null>(null);
+  useEffect(() => {
+    loadFromSupabase().then((d) => { if (d) setDb({ ...d }); setDbLoaded(true); });
+    fetchPublicStats().then((s) => { if (s) { setPublicStats(s); setStatsState("ready"); } else setStatsState("error"); });
+    fetchPublicQuizzes().then((qs) => setLiveQuizzes(qs ?? []));
+  }, []);
   const liveCourses = db.courses.filter((c) => c.is_published !== false);
   // Next scheduled Contest Quiz (not daily — 1–2 times a week on specific
   // dates). Shown prominently so visitors know the exact date and time.
-  const nextQuiz = nextScheduledQuiz(db);
+  // Computed ONLY from live published quizzes; null while they load.
+  const nextQuiz = liveQuizzes ? nextScheduledQuiz({ ...db, quizzes: liveQuizzes }) : null;
   const batchesOf = (courseId: string) => db.batches.filter((b) => b.course_id === courseId);
   const modeLabel = (m: string) => (m === "both" ? "Online + Offline" : m === "online" ? "Online" : m === "offline" ? "Offline" : m);
   // The three original seed rows are samples even when they come from
@@ -134,6 +157,11 @@ export default function Home() {
   // A published hero row overrides the banner image only — no text or
   // buttons are shown on the banner itself, per the owner's request.
   const slides = heroContent?.image_url ? [heroContent.image_url] : SLIDES;
+  // Responsive hero variants (AVIF first, WebP fallback); null for a CMS
+  // custom hero URL, which has no generated variants and renders as a
+  // plain <img> inside the <picture> below.
+  const heroAvifSrcSet = srcSetFor(slides[slide], "avif");
+  const heroWebpSrcSet = srcSetFor(slides[slide], "webp");
 
   useEffect(() => {
     const id = setInterval(() => setSlide((s) => (s + 1) % slides.length), 5000);
@@ -194,7 +222,11 @@ export default function Home() {
       <section className="relative bg-navy overflow-hidden">
         <div className="relative aspect-[16/9] md:aspect-[21/9] max-h-[560px] w-full">
           <AnimatePresence mode="wait">
-            <motion.img key={slide} src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
+            <motion.picture key={slide} className="absolute inset-0 w-full h-full" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }}>
+              {heroAvifSrcSet && <source type="image/avif" srcSet={heroAvifSrcSet} sizes="100vw" />}
+              {heroWebpSrcSet && <source type="image/webp" srcSet={heroWebpSrcSet} sizes="100vw" />}
+              <img src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" fetchPriority="high" decoding="async" />
+            </motion.picture>
           </AnimatePresence>
           <div className="absolute bottom-4 left-4 md:bottom-6 md:left-6">
             <a href="/admission" className="bg-emerald text-white px-5 py-2.5 md:px-7 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow-lg">{t("ভর্তি হোন", "Enroll now")}</a>
@@ -217,7 +249,7 @@ export default function Home() {
             <div>
               <h2 className="text-3xl font-bold text-navy">{t("আমাদের কোর্স সমূহ", "Our Courses")}</h2>
             </div>
-            <img src="/images/course-hero.svg" alt={t("কোর্স", "Courses")} className="hidden md:block h-28 w-auto ml-auto shrink-0" />
+            <img src="/images/course-hero.svg" alt={t("কোর্স", "Courses")} className="hidden md:block h-28 w-auto ml-auto shrink-0" loading="lazy" decoding="async" />
           </div>
           {liveCourses.length === 0 && (
             <p className="mt-10 text-slate-500">{t("এখনো কোনো কোর্স যোগ করা হয়নি।", "No courses added yet.")}</p>
@@ -227,7 +259,7 @@ export default function Home() {
               <div key={c.id} className="bg-white rounded-3xl overflow-hidden shadow-md hover:shadow-xl hover:-translate-y-1 transition-all border border-slate-100 flex flex-col">
                 <div className="relative aspect-[16/9] overflow-hidden bg-slate-100">
                   {c.thumbnail_url ? (
-                    <img src={c.thumbnail_url} alt={t(c.title_bn, c.title_en)} className="w-full h-full object-cover object-center" />
+                    <ResponsivePicture src={c.thumbnail_url} alt={t(c.title_bn, c.title_en)} className="w-full h-full object-cover object-center" sizes="(max-width: 640px) 92vw, (max-width: 1024px) 48vw, 360px" />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-royal via-navy to-emerald flex flex-col items-center justify-center gap-1 px-4 text-center">
                       <GraduationCap size={36} className="text-white/80" />
@@ -273,7 +305,7 @@ export default function Home() {
           <div className="bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="relative aspect-video overflow-hidden bg-slate-100">
               {detailCourse.banner_image_url || detailCourse.thumbnail_url ? (
-                <img src={detailCourse.banner_image_url || detailCourse.thumbnail_url} alt={t(detailCourse.title_bn, detailCourse.title_en)} className="w-full h-full object-cover object-center" />
+                <ResponsivePicture src={(detailCourse.banner_image_url || detailCourse.thumbnail_url)!} alt={t(detailCourse.title_bn, detailCourse.title_en)} className="w-full h-full object-cover object-center" sizes="(max-width: 672px) 92vw, 672px" eager />
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-royal via-navy to-emerald flex flex-col items-center justify-center gap-1">
                   <GraduationCap size={40} className="text-white/80" />
@@ -357,7 +389,9 @@ export default function Home() {
           <div className="bg-gradient-to-r from-navy to-royal text-white rounded-2xl p-6 md:p-8 flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-sm opacity-80 flex items-center gap-2"><Trophy size={16} className="text-amber-400" /> {t("পরবর্তী কন্টেস্ট কুইজ", "Next Contest Quiz")}</p>
-              {nextQuiz ? (
+              {liveQuizzes === null ? (
+                <p className="text-xl font-bold mt-1">{t("লোড হচ্ছে…", "Loading…")}</p>
+              ) : nextQuiz ? (
                 <>
                   <p className="text-2xl font-bold mt-1">{nextQuiz.title}</p>
                   <p className="mt-1">🗓️ {nextQuiz.date}{nextQuiz.start_at ? ` · ${formatDhakaTime(nextQuiz.start_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""}{nextQuiz.end_at ? ` – ${formatDhakaTime(nextQuiz.end_at, lang === "bn" ? "bn-BD" : "en-GB")}` : ""} · {quizStatus(nextQuiz) === "live" ? t("চলমান — এখন দেওয়া যাবে", "Live now") : t("আসন্ন", "Upcoming")}</p>
@@ -391,7 +425,7 @@ export default function Home() {
             {testimonialsState === "loaded" && publishedTestimonials.length > 0 ? publishedTestimonials.map((x) => (
               <div key={x.id} className="bg-mist rounded-xl p-6 shadow-sm">
                 <div className="flex items-center gap-3">
-                  {x.photo_url ? <img src={x.photo_url} alt={x.student_name} className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-royal text-white grid place-items-center text-xl font-bold">{x.student_name.charAt(0)}</div>}
+                  {x.photo_url ? <img src={x.photo_url} alt={x.student_name} className="w-14 h-14 rounded-full object-cover" loading="lazy" decoding="async" /> : <div className="w-14 h-14 rounded-full bg-royal text-white grid place-items-center text-xl font-bold">{x.student_name.charAt(0)}</div>}
                   <div>
                     <div className="font-semibold text-navy">{x.student_name}</div>
                     {x.course && <div className="text-xs text-slate-500">{x.course}</div>}
@@ -404,7 +438,7 @@ export default function Home() {
               <div key={x.name[1]} className="bg-mist rounded-xl p-6 shadow-sm relative">
                 <span className="absolute top-4 right-4 text-xs bg-amber-400 text-navy font-semibold px-2 py-1 rounded">{t("নমুনা", "SAMPLE")}</span>
                 <div className="flex items-center gap-3">
-                  <img src={x.photo} alt={t(x.name[0], x.name[1])} className="w-14 h-14 rounded-full object-cover" />
+                  <img src={x.photo} alt={t(x.name[0], x.name[1])} className="w-14 h-14 rounded-full object-cover" loading="lazy" decoding="async" />
                   <div>
                     <div className="font-semibold text-navy">{t(x.name[0], x.name[1])}</div>
                     <div className="text-xs text-slate-500">{t(x.uni[0], x.uni[1])} · {t(x.year[0], x.year[1])}</div>
@@ -418,17 +452,29 @@ export default function Home() {
         </div>
       </section>
 
-      {/* At a Glance — live counts, never hardcoded */}
+      {/* At a Glance — live counts from the 027 RPC, never hardcoded and
+          never the demo seed. While the RPC loads, a loading placeholder;
+          if the RPC is unavailable, ONLY the courses figure (live courses
+          read) is shown and the other four stats are hidden entirely. */}
       <section className="py-14 bg-white">
         <div className="max-w-6xl mx-auto px-4">
           <h2 className="text-2xl md:text-3xl font-bold text-navy text-center">{t("এক নজরে", "At a Glance")}</h2>
           <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            {liveStats(db).map(([nb, ne, lb, le]) => (
-              <motion.div key={le} whileHover={{ y: -4 }} className="rounded-2xl bg-mist p-5 text-center">
-                <div className="text-3xl font-bold text-royal">{t(nb, ne)}</div>
-                <div className="text-sm text-slate-600 mt-1">{t(lb, le)}</div>
+            {statsState === "ready" && publicStats ? (
+              publicStatsTiles(publicStats).map(([nb, ne, lb, le]) => (
+                <motion.div key={le} whileHover={{ y: -4 }} className="rounded-2xl bg-mist p-5 text-center">
+                  <div className="text-3xl font-bold text-royal">{t(nb, ne)}</div>
+                  <div className="text-sm text-slate-600 mt-1">{t(lb, le)}</div>
+                </motion.div>
+              ))
+            ) : statsState === "loading" || !dbLoaded ? (
+              <p className="col-span-full text-center text-slate-500 py-4">{t("পরিসংখ্যান লোড হচ্ছে…", "Loading stats…")}</p>
+            ) : (
+              <motion.div whileHover={{ y: -4 }} className="rounded-2xl bg-mist p-5 text-center">
+                <div className="text-3xl font-bold text-royal">{t(bnNum(liveCourses.length, "bn"), bnNum(liveCourses.length, "en"))}</div>
+                <div className="text-sm text-slate-600 mt-1">{t("কোর্স", "Courses")}</div>
               </motion.div>
-            ))}
+            )}
           </div>
         </div>
       </section>
@@ -439,7 +485,7 @@ export default function Home() {
           <div className="max-w-6xl mx-auto px-4">
             <h2 className="text-2xl md:text-3xl font-bold text-navy">{aboutContent.title}</h2>
             {aboutContent.body && <p className="mt-4 text-slate-600 leading-relaxed max-w-3xl whitespace-pre-line">{aboutContent.body}</p>}
-            {aboutContent.image_url && <img src={aboutContent.image_url} alt={aboutContent.title} className="mt-6 rounded-2xl shadow-sm w-full max-w-3xl object-cover" />}
+            {aboutContent.image_url && <img src={aboutContent.image_url} alt={aboutContent.title} className="mt-6 rounded-2xl shadow-sm w-full max-w-3xl object-cover" loading="lazy" decoding="async" />}
             {aboutContent.link_url && <a href={aboutContent.link_url} target="_blank" rel="noreferrer" className="mt-4 inline-block text-royal underline underline-offset-2 text-sm">{t("আরও জানুন", "Learn more")}</a>}
           </div>
         </section>
@@ -473,7 +519,7 @@ export default function Home() {
             <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {galleryItems.map((g) => (
                 <figure key={g.id} className="bg-white rounded-xl overflow-hidden shadow-sm">
-                  {g.image_url && <img src={g.image_url} alt={g.title} className="w-full h-44 object-cover" />}
+                  {g.image_url && <img src={g.image_url} alt={g.title} className="w-full h-44 object-cover" loading="lazy" decoding="async" />}
                   <figcaption className="p-3 text-sm font-medium text-navy">{g.title}</figcaption>
                 </figure>
               ))}
@@ -485,7 +531,11 @@ export default function Home() {
       {/* Main branch */}
       <section id="branch" className="py-20 bg-white">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-10 items-center">
-          <motion.img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }} />
+          <motion.picture className="block w-full" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
+            {srcSetFor("/images/branch-hero.webp", "avif") && <source type="image/avif" srcSet={srcSetFor("/images/branch-hero.webp", "avif")!} sizes="(max-width: 768px) 92vw, 560px" />}
+            {srcSetFor("/images/branch-hero.webp", "webp") && <source type="image/webp" srcSet={srcSetFor("/images/branch-hero.webp", "webp")!} sizes="(max-width: 768px) 92vw, 560px" />}
+            <img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover" loading="lazy" decoding="async" />
+          </motion.picture>
           <div>
             <h2 className="text-3xl font-bold text-navy">{t("আমাদের শাখা", "Our Branch")}</h2>
             <h3 className="mt-4 text-xl font-semibold">{t("ইউনিভার্সিটি শাখা (প্রধান)", "University Branch (Main)")}</h3>
@@ -502,7 +552,7 @@ export default function Home() {
       <footer id="contact" className="bg-navy text-slate-300 py-14">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-3 gap-8">
           <div>
-            <img src="/images/footer-logo.webp" alt="Contest Coaching" className="h-12 w-auto" />
+            <img src="/images/footer-logo.webp" alt="Contest Coaching" className="h-12 w-auto" loading="lazy" decoding="async" />
             <p className="mt-3 text-sm">{t("মানসম্মত শিক্ষা, সবার জন্য।", "Quality education for everyone.")}</p>
             <div className="mt-4 flex gap-3">
               <a href="https://wa.me/8801717138281" target="_blank" rel="noreferrer" aria-label="WhatsApp" className="w-9 h-9 rounded-full bg-white/10 grid place-items-center hover:bg-white/20"><MessageCircle size={17} /></a>
