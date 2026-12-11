@@ -70,7 +70,6 @@ export default function Login() {
                 <input className={input} type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)" value={password} onChange={(e) => setPassword(e.target.value)} required />
                 {msg && <p className={"text-sm " + (msg.ok ? "text-emerald" : "text-red-600")}>{msg.text}</p>}
                 <button disabled={busy} className="w-full bg-navy text-white py-2.5 rounded-lg font-semibold disabled:opacity-60">{busy ? "অপেক্ষা করুন..." : "লগইন করুন"}</button>
-                <p className="text-xs text-slate-500">অ্যাকাউন্ট নেই? স্টাফ অ্যাকাউন্ট শুধু সুপার অ্যাডমিনই খুলে দিতে পারেন — অফিসে যোগাযোগ করুন।</p>
               </form>
             ) : (
               <form onSubmit={submitStudent} className="space-y-4">
