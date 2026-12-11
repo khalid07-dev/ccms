@@ -41,12 +41,18 @@ const publicStatsTiles = (s: PublicStats): [string, string, string, string][] =>
 // Truncate a description at a WORD boundary (never mid-word) for the card
 // preview; the full text is one tap away ("আরও পড়ুন") and stays on the
 // card, as the owner requires. The old CSS line-clamp cut Bengali text
-// mid-word ("…প্র্যাকটিস এক্সাম সার").
+// mid-word ("…প্র্যাকটিস এক্সাম সার"), and the first version of this
+// helper still did when the last space inside the cut was too early —
+// so when there is no usable word boundary inside the cut, extend to the
+// NEXT word boundary after it instead of splitting a word.
 function truncateWords(text: string, max = 120): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
   const lastSpace = cut.lastIndexOf(" ");
-  return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trimEnd() + "…";
+  if (lastSpace > 40) return cut.slice(0, lastSpace).trimEnd() + "…";
+  const nextSpace = text.indexOf(" ", max);
+  if (nextSpace !== -1 && nextSpace - max <= 60) return text.slice(0, nextSpace).trimEnd() + "…";
+  return cut.trimEnd() + "…";
 }
 function CourseDescription({ text, t }: { text: string; t: (bn: string, en: string) => string }) {
   const [expanded, setExpanded] = useState(false);
@@ -60,6 +66,25 @@ function CourseDescription({ text, t }: { text: string; t: (bn: string, en: stri
         {expanded ? t("কম দেখুন", "Show less") : t("আরও পড়ুন", "Read more")}
       </button>
     </p>
+  );
+}
+
+// "সফল যারা" quote — always cut at a word boundary with a visible
+// ellipsis: CSS line-clamp breaks lines between words and renders "…"
+// at the clamp point, so a quote can never end mid-word with no ellipsis.
+// The full quote stays one tap away ("আরও পড়ুন"), so no content is lost.
+function TestimonialQuote({ text, t }: { text: string; t: (bn: string, en: string) => string }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > 160;
+  return (
+    <div>
+      <p className={`mt-2 text-slate-700 leading-relaxed ${!expanded && long ? "line-clamp-4" : ""}`}>“{text}”</p>
+      {long && (
+        <button onClick={() => setExpanded(!expanded)} className="mt-1 text-sm text-royal font-semibold">
+          {expanded ? t("কম দেখুন", "Show less") : t("আরও পড়ুন", "Read more")}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -83,6 +108,10 @@ export default function Home() {
   const [lang, setLang] = useState<Lang>("bn");
   const [open, setOpen] = useState(false);
   const [slide, setSlide] = useState(0);
+  // First-paint flag for the hero: the first slide must mount at full
+  // opacity (see the hero comment below) — only later slides fade in.
+  const [heroReady, setHeroReady] = useState(false);
+  useEffect(() => { setHeroReady(true); }, []);
   const [detailCourse, setDetailCourse] = useState<Course | null>(null);
   const t = (bn: string, en: string) => (lang === "bn" ? bn : en);
   // Division is stored in Bengali; translate it for the English view.
@@ -218,21 +247,32 @@ export default function Home() {
 
       {/* Hero slider — banners from contestcoaching.com.
           Clean banner only: no heading, description or buttons on top of
-          the image, per the owner's request. */}
-      <section className="relative bg-navy overflow-hidden">
-        <div className="relative aspect-[16/9] md:aspect-[21/9] max-h-[560px] w-full">
-          <AnimatePresence mode="wait">
-            <motion.picture key={slide} className="absolute inset-0 w-full h-full" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }}>
+          the image, per the owner's request.
+          Sizing: the posters are 1920x720 (8:3), so the container uses
+          aspect-[8/3] at every width — the old 16/9 (mobile) / 21/9
+          (desktop) box with object-cover cropped ~1/3 of the poster width
+          on phones, slicing the "৪২ বছর" badge in half at the top-right.
+          No max-height cap either: any cap below the natural height would
+          re-introduce cropping on wide screens.
+          First paint: the first slide mounts at full opacity (initial
+          is false until this component has mounted) and the section
+          background is white, so there is no empty dark-navy rectangle
+          and no washed-out mid-fade while the image loads. Slide changes
+          cross-fade (no mode="wait" gap) instead of fading through navy. */}
+      <section className="relative bg-white overflow-hidden">
+        <div className="relative aspect-[8/3] w-full">
+          <AnimatePresence>
+            <motion.picture key={slide} className="absolute inset-0 w-full h-full" initial={heroReady ? { opacity: 0, scale: 1.04 } : false} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }}>
               {heroAvifSrcSet && <source type="image/avif" srcSet={heroAvifSrcSet} sizes="100vw" />}
               {heroWebpSrcSet && <source type="image/webp" srcSet={heroWebpSrcSet} sizes="100vw" />}
-              <img src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" fetchPriority="high" decoding="async" />
+              <img src={slides[slide]} alt={t("কনটেস্ট কোচিং ব্যানার", "Contest Coaching banner")} className="absolute inset-0 w-full h-full object-cover" fetchPriority="high" />
             </motion.picture>
           </AnimatePresence>
           <div className="absolute bottom-4 left-4 md:bottom-6 md:left-6">
             <a href="/admission" className="bg-emerald text-white px-5 py-2.5 md:px-7 md:py-3 rounded-lg font-semibold text-sm md:text-base hover:opacity-90 transition shadow-lg">{t("ভর্তি হোন", "Enroll now")}</a>
           </div>
-          <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + slides.length) % slides.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronLeft size={20} /></button>
-          <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % slides.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 text-white p-2 rounded-full hover:bg-black/60"><ChevronRight size={20} /></button>
+          <button aria-label="Previous banner" onClick={() => setSlide((slide - 1 + slides.length) % slides.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-white/90 text-navy p-2 rounded-full shadow-lg hover:bg-white"><ChevronLeft size={20} /></button>
+          <button aria-label="Next banner" onClick={() => setSlide((slide + 1) % slides.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-white/90 text-navy p-2 rounded-full shadow-lg hover:bg-white"><ChevronRight size={20} /></button>
           <div className="absolute bottom-3 right-4 flex gap-2">
             {slides.map((_, i) => (
               <button key={i} aria-label={`Banner ${i + 1}`} onClick={() => setSlide(i)} className={`h-2 rounded-full transition-all ${i === slide ? "w-6 bg-white" : "w-2 bg-white/50"}`} />
@@ -432,7 +472,7 @@ export default function Home() {
                   </div>
                 </div>
                 {divisionPosition(x.division, x.merit_position) && <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionPosition(x.division, x.merit_position)}</span></div>}
-                <p className="mt-2 text-slate-700 leading-relaxed">“{x.review_text}”</p>
+                <TestimonialQuote text={x.review_text} t={t} />
               </div>
             )) : testimonialsState === "loaded" ? SUCCESS_SAMPLES.map((x) => (
               <div key={x.name[1]} className="bg-mist rounded-xl p-6 shadow-sm relative">
@@ -445,7 +485,7 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="mt-3"><span className="text-xs font-semibold bg-royal/10 text-royal px-3 py-1 rounded-full">{divisionLabel(x.division)} • {x.position}</span></div>
-                <p className="mt-2 text-slate-700 leading-relaxed">“{t(x.quote[0], x.quote[1])}”</p>
+                <TestimonialQuote text={t(x.quote[0], x.quote[1])} t={t} />
               </div>
             )) : null}
           </div>
@@ -456,10 +496,10 @@ export default function Home() {
           never the demo seed. While the RPC loads, a loading placeholder;
           if the RPC is unavailable, ONLY the courses figure (live courses
           read) is shown and the other four stats are hidden entirely. */}
-      <section className="py-14 bg-white">
+      <section className="py-10 md:py-12 bg-white">
         <div className="max-w-6xl mx-auto px-4">
           <h2 className="text-2xl md:text-3xl font-bold text-navy text-center">{t("এক নজরে", "At a Glance")}</h2>
-          <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
             {statsState === "ready" && publicStats ? (
               publicStatsTiles(publicStats).map(([nb, ne, lb, le]) => (
                 <motion.div key={le} whileHover={{ y: -4 }} className="rounded-2xl bg-mist p-5 text-center">
@@ -528,13 +568,16 @@ export default function Home() {
         </section>
       )}
 
-      {/* Main branch */}
-      <section id="branch" className="py-20 bg-white">
-        <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-10 items-center">
-          <motion.picture className="block w-full" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
+      {/* Main branch — the illustration file has wide white margins baked
+          in, so the picture is scaled up ~12% inside an overflow-hidden
+          frame to fill it with the artwork instead of white space; the
+          900w/1800w srcset variants still serve a sharp file. */}
+      <section id="branch" className="py-16 bg-white">
+        <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-8 items-center">
+          <motion.picture className="block w-full overflow-hidden rounded-2xl" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
             {srcSetFor("/images/branch-hero.webp", "avif") && <source type="image/avif" srcSet={srcSetFor("/images/branch-hero.webp", "avif")!} sizes="(max-width: 768px) 92vw, 560px" />}
             {srcSetFor("/images/branch-hero.webp", "webp") && <source type="image/webp" srcSet={srcSetFor("/images/branch-hero.webp", "webp")!} sizes="(max-width: 768px) 92vw, 560px" />}
-            <img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover" loading="lazy" decoding="async" />
+            <img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover scale-[1.12]" loading="lazy" decoding="async" />
           </motion.picture>
           <div>
             <h2 className="text-3xl font-bold text-navy">{t("আমাদের শাখা", "Our Branch")}</h2>

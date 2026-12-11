@@ -8,9 +8,22 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="preload" as="image" href="/images/slider-1-1920.avif" imagesrcset="/images/slider-1-768.avif 768w, /images/slider-1-1280.avif 1280w, /images/slider-1-1920.avif 1920w" imagesizes="100vw" fetchpriority="high" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- First-paint placeholder: shown until React mounts (the JS chunks
+           can take a moment on a phone connection). React replaces the
+           whole #root content on mount, so this never lingers. Without it
+           every route — including the /login redirect for logged-out
+           visitors — first paints as a blank white page. -->
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#fff;font-family:Georgia,serif;color:#64748b">
+        <img src="/images/logo.webp" alt="Contest Coaching" style="height:56px;width:auto" />
+        <div style="width:34px;height:34px;border-radius:50%;border:3px solid #e2e8f0;border-top-color:#1d4ed8;animation:cc-spin 1s linear infinite"></div>
+        <p style="margin:0;font-size:15px">লোড হচ্ছে…</p>
+      </div>
+      <style>@keyframes cc-spin{to{transform:rotate(360deg)}}</style>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

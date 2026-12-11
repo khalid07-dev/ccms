@@ -10,6 +10,10 @@
   --color-mist: #f3f6fa;
 }
 html { scroll-behavior: smooth; }
+/* No page-level horizontal scrolling on phones: wide tables and other
+   wide content already scroll inside their own overflow-x-auto wrappers.
+   `clip` (not `hidden`) is used so position: sticky keeps working. */
+html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { @apply font-sans text-slate-800 bg-white; }
 /* All headings (page titles, section titles, course titles, quiz titles &
