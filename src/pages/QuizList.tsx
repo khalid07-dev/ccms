@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, quizEligibility, quizVisibleToStudent, quizStatus, quizStartsAt, formatDhakaDateTime, type DB } from "../lib/store";
+import { getDB, loadFromSupabase, quizEligibility, quizVisibleToStudent, quizStatus, quizStartsAt, formatDhakaDateTime, fetchMyQuizAttempts, type DB } from "../lib/store";
+import { supabase, isConfigured } from "../lib/supabase";
 import { bnNum } from "../lib/demo";
 import { Card, Badge, Empty, btnPrimary } from "../components/ui";
 import { Trophy } from "lucide-react";
@@ -12,7 +13,50 @@ export default function QuizList() {
   const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [filter, setFilter] = useState<"all" | "upcoming" | "live" | "ended">("all");
-  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // NOTE: preserve already-loaded server attempts — loadFromSupabase()
+  // rebuilds the whole DB from demo seed data (its attempts are the demo
+  // qa1-qa3 rows), so a plain setDb({...d}) here would wipe the server
+  // attempts fetched below if this load finishes after that fetch.
+  useEffect(() => { loadFromSupabase().then((d) => d && setDb((prev) => ({ ...d, attempts: prev.attempts }))); }, []);
+  // The "চেষ্টা" counter on each quiz card must count REAL server
+  // attempts. loadFromSupabase never loads quiz_attempts, so without this
+  // fetch the card always showed 0 for every live quiz. Same fetch
+  // pattern as QuizResults.
+  useEffect(() => {
+    if (!isConfigured || !supabase || (!session && !student)) return;
+    let cancelled = false;
+    (async () => {
+      if (student && !session) {
+        const mine = await fetchMyQuizAttempts(student.id);
+        if (!cancelled && mine) {
+          const serverAttempts = mine.map((a) => ({
+            id: `qa-${a.quiz_id}-${a.submitted_at}`, quiz_id: a.quiz_id, student_id: student.id,
+            student_name: student.full_name, batch_id: student.batch_id || "",
+            date: a.submitted_at.slice(0, 10),
+            score: a.score, total: a.total_marks, correct: a.correct_count, total_q: a.total_questions,
+          }));
+          setDb((prev) => ({ ...prev, attempts: serverAttempts }));
+        }
+        return;
+      }
+      const { data, error } = await supabase.from("quiz_attempts").select("*").order("submitted_at", { ascending: false }).limit(500);
+      if (cancelled || error || !data) return;
+      const base = getDB();
+      const serverAttempts = (data as any[]).map((r) => {
+        const st = base.students.find((s) => s.id === r.student_id);
+        return {
+          id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "",
+          student_name: st?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী",
+          batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10),
+          score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0),
+          correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0),
+        };
+      });
+      if (!cancelled) setDb((prev) => ({ ...prev, attempts: serverAttempts }));
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id, student?.id]);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "teacher"].includes(r));
@@ -62,6 +106,9 @@ export default function QuizList() {
           const myAttempt = myAttempts[0];
           const limit = q.attempt_limit ?? 1;
           const done = myAttempts.length > 0;
+          // Staff see the TOTAL attempts on a quiz (how many students took
+          // it); students see their own attempts against the limit.
+          const totalAttempts = db.attempts.filter((a) => a.quiz_id === q.id).length;
           return (
             <div key={q.id} className="flex flex-wrap justify-between items-center gap-3 py-3 border-b last:border-0">
               <div>
@@ -69,7 +116,7 @@ export default function QuizList() {
                 {q.description && <p className="text-sm text-slate-500">{q.description}</p>}
                 <p className="text-sm text-slate-500">{q.subject} · {fmtWindow(q)} · {bnNum(q.questions.length, lang)} {t("প্রশ্ন", "questions")} · {bnNum(q.time_limit_min, lang)} {t("মিনিট", "min")}</p>
                 <p className="text-xs text-slate-500">
-                  {t("চেষ্টা:", "Attempts:")} {bnNum(myAttempts.length, lang)}/{bnNum(limit, lang)}
+                  {staff ? <>{t("মোট চেষ্টা:", "Total attempts:")} {bnNum(totalAttempts, lang)}</> : <>{t("চেষ্টা:", "Attempts:")} {bnNum(myAttempts.length, lang)}/{bnNum(limit, lang)}</>}
                   {(q.pass_mark ?? 0) > 0 && <> · {t("পাস মার্ক:", "Pass mark:")} {bnNum(q.pass_mark ?? 0, lang)}</>}
                   {(q.negative_mark ?? 0) > 0 && <> · {t("ভুল উত্তরে", "Wrong answer:")} −{bnNum(q.negative_mark ?? 0, lang)}</>}
                   {q.category && q.category !== "general" && <> · {q.category}</>}

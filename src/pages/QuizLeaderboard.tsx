@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Trophy, Medal } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
@@ -14,7 +14,11 @@ export default function QuizLeaderboard() {
   const [db, setDb] = useState<DB>(getDB());
   const [batchId, setBatchId] = useState("");
   const [quizId, setQuizId] = useState("");
-  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // NOTE: preserve already-loaded server attempts — loadFromSupabase()
+  // rebuilds the whole DB from demo seed data (its attempts are the demo
+  // qa1-qa3 rows), so a plain setDb({...d}) here would wipe the server
+  // attempts fetched below if this load finishes after that fetch.
+  useEffect(() => { loadFromSupabase().then((d) => d && setDb((prev) => ({ ...d, attempts: prev.attempts }))); }, []);
   // Leaderboard must rank REAL server attempts, not demo seed data.
   // Supabase quiz_attempts are NOT loaded by loadFromSupabase, so fetch
   // them here and REPLACE the display list (never merge — the demo seed
@@ -74,6 +78,15 @@ export default function QuizLeaderboard() {
   // Leaderboard is a RANKING (total score across attempts) — different from
   // the detailed per-quiz scores on the Quiz Results page.
   const rows = leaderboard(db, batchId, "", quizId);
+  // Merit rank: same competition ranking as the Quiz Results page — equal
+  // totals share a rank. (The old code showed plain position i+1, so a
+  // tied student showed #4 here while Results showed #3.)
+  const ranks = useMemo(() => {
+    const out = new Map<string, number>();
+    let rank = 0;
+    rows.forEach((r, i) => { if (i === 0 || r.score !== rows[i - 1].score || r.correct !== rows[i - 1].correct) rank = i + 1; out.set(r.student_id, rank); });
+    return out;
+  }, [rows]);
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-navy flex items-center gap-2"><Trophy className="text-amber-500" /> {t("লিডারবোর্ড", "Leaderboard")}</h1>
@@ -86,12 +99,15 @@ export default function QuizLeaderboard() {
         <select className="border rounded-full px-3 py-2 bg-white text-sm" value={batchId} onChange={(e) => setBatchId(e.target.value)}><option value="">{t("সব ব্যাচ", "All batches")}</option>{db.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
       </div>
       <Card>
-        {rows.length ? rows.map((r, i) => (
-          <div key={r.student_id} className={`flex items-center justify-between py-3 border-b last:border-0 ${i < 3 ? "bg-amber-50/60 rounded-lg px-2" : ""}`}>
-            <span className="flex items-center gap-3"><span className="w-8 text-center font-bold">{i < 3 ? <Medal className={i === 0 ? "text-amber-500" : i === 1 ? "text-slate-400" : "text-amber-700"} /> : `#${bnNum(i + 1, lang)}`}</span><span><b>{r.name}</b><span className="block text-xs text-slate-500">{bnNum(r.count, lang)} {t("টি কুইজ", "quizzes")} · {bnNum(r.correct, lang)} {t("টি সঠিক", "correct")}</span></span></span>
+        {rows.length ? rows.map((r, i) => {
+          const rk = ranks.get(r.student_id) ?? i + 1;
+          return (
+          <div key={r.student_id} className={`flex items-center justify-between py-3 border-b last:border-0 ${rk <= 3 ? "bg-amber-50/60 rounded-lg px-2" : ""}`}>
+            <span className="flex items-center gap-3"><span className="w-8 text-center font-bold">{rk <= 3 ? <Medal className={rk === 1 ? "text-amber-500" : rk === 2 ? "text-slate-400" : "text-amber-700"} /> : `#${bnNum(rk, lang)}`}</span><span><b>{r.name}</b><span className="block text-xs text-slate-500">{bnNum(r.count, lang)} {t("টি কুইজ", "quizzes")} · {bnNum(r.correct, lang)} {t("টি সঠিক", "correct")}</span></span></span>
             <b className="text-lg">{bnNum(r.score, lang)} <span className="text-sm text-slate-400">/ {bnNum(r.total, lang)}</span></b>
           </div>
-        )) : <Empty text={t("এখনো কোনো ফল নেই।", "No results yet.")} />}
+          );
+        }) : <Empty text={t("এখনো কোনো ফল নেই।", "No results yet.")} />}
       </Card>
       <p className="text-xs text-slate-500">{t("র‍্যাংকিংয়ে শুধু নাম ও নম্বর দেখানো হয় — কার কী উত্তর দিয়েছে, তা দেখানো হয় না।", "The ranking shows only names and scores — not who answered what.")}</p>
     </div>

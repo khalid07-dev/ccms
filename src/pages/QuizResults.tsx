@@ -14,7 +14,11 @@ export default function QuizResults() {
   const [quizId, setQuizId] = useState("");
   const [studentFilter, setStudentFilter] = useState("");
   const [sbLoaded, setSbLoaded] = useState(false);
-  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // NOTE: preserve already-loaded server attempts — loadFromSupabase()
+  // rebuilds the whole DB from demo seed data (its attempts are the demo
+  // qa1-qa3 rows), so a plain setDb({...d}) here would wipe the server
+  // attempts fetched below if this load finishes after that fetch.
+  useEffect(() => { loadFromSupabase().then((d) => d && setDb((prev) => ({ ...d, attempts: prev.attempts }))); }, []);
   // Supabase quiz_attempts are NOT loaded by loadFromSupabase; fetch them
   // best-effort here and REPLACE the display list with them (demo
   // db.attempts otherwise). A roll-number student session has no auth

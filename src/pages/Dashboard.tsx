@@ -47,7 +47,51 @@ export default function Dashboard() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStudentSession, student?.id, selfRetry]);
-  useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // NOTE: preserve already-loaded server attempts — loadFromSupabase()
+  // rebuilds the whole DB from demo seed data (its attempts are the demo
+  // qa1-qa3 rows), so a plain setDb({...d}) here would wipe the server
+  // attempts fetched below if this load finishes after that fetch.
+  useEffect(() => { loadFromSupabase().then((d) => d && setDb((prev) => ({ ...d, attempts: prev.attempts }))); }, []);
+  // "সেরা ৫" (Top 5) ranks REAL server attempts. loadFromSupabase never
+  // loads quiz_attempts, so without this fetch leaderboard() below only
+  // ever saw the demo qa1-qa3 rows (for demo quizzes q1/q2, excluded as
+  // non-live) and the card always said "এখনো কেউ পরীক্ষা দেয়নি।" — even
+  // with recorded attempts. Same fetch pattern as QuizResults.
+  useEffect(() => {
+    if (!isConfigured || !supabase || (!session && !student)) return;
+    let cancelled = false;
+    (async () => {
+      if (student && !session) {
+        const mine = await fetchMyQuizAttempts(student.id);
+        if (!cancelled && mine) {
+          const serverAttempts = mine.map((a) => ({
+            id: `qa-${a.quiz_id}-${a.submitted_at}`, quiz_id: a.quiz_id, student_id: student.id,
+            student_name: student.full_name, batch_id: student.batch_id || "",
+            date: a.submitted_at.slice(0, 10),
+            score: a.score, total: a.total_marks, correct: a.correct_count, total_q: a.total_questions,
+          }));
+          setDb((prev) => ({ ...prev, attempts: serverAttempts }));
+        }
+        return;
+      }
+      const { data, error } = await supabase.from("quiz_attempts").select("*").order("submitted_at", { ascending: false }).limit(500);
+      if (cancelled || error || !data) return;
+      const base = getDB();
+      const serverAttempts = (data as any[]).map((r) => {
+        const st = base.students.find((s) => s.id === r.student_id);
+        return {
+          id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "",
+          student_name: st?.full_name || student?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী",
+          batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10),
+          score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0),
+          correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0),
+        };
+      });
+      if (!cancelled) setDb((prev) => ({ ...prev, attempts: serverAttempts }));
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id, student?.id]);
   // Latest notices for the student dashboard. Published + not-expired
   // only; students additionally see only general notices and notices for
   // their own batch/course/student (the Notices page is the full board).
