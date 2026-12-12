@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
@@ -24,11 +24,15 @@ export default function QuestionBank() {
 
   // Subject-wise bank: every distinct subject in the bank, with its
   // question count. Picking one shows only that subject's questions.
-  const subjects = useMemo(() => {
+  // Derived on every render on purpose: the bank array is mutated in
+  // place (unshift), so a memo keyed on its reference would go stale
+  // after adding a question and the new subject would only appear
+  // after a page reload.
+  const subjects = (() => {
     const counts = new Map<string, number>();
     (db.questionBank || []).forEach((b) => { const s = (b.subject || "সাধারণ").trim(); counts.set(s, (counts.get(s) || 0) + 1); });
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "bn"));
-  }, [db.questionBank]);
+  })();
   const items = (db.questionBank || []).filter((b) =>
     (!subjectFilter || (b.subject || "সাধারণ").trim() === subjectFilter) &&
     (!filter.trim() || b.question_text.toLowerCase().includes(filter.toLowerCase()) || (b.subject || "").toLowerCase().includes(filter.toLowerCase()) || (b.category || "").toLowerCase().includes(filter.toLowerCase())));

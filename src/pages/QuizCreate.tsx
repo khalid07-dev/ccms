@@ -1,4 +1,4 @@
-import { useState, useMemo, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
@@ -51,11 +51,13 @@ export default function QuizCreate() {
     setQs((p) => [...p, { q: item.question_text, options: [...item.options], answer: item.correct_index, marks: item.marks }]);
   // Subject-wise bank picker: distinct subjects with counts, same source
   // as the Question Bank page, so a quiz can be built subject by subject.
-  const bankSubjects = useMemo(() => {
+  // Derived on every render (see QuestionBank.tsx): the bank array is
+  // mutated in place, so a memo keyed on its reference would go stale.
+  const bankSubjects = (() => {
     const counts = new Map<string, number>();
     (db.questionBank || []).forEach((b) => { const s = (b.subject || "সাধারণ").trim(); counts.set(s, (counts.get(s) || 0) + 1); });
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "bn"));
-  }, [db.questionBank]);
+  })();
   const bankList = (db.questionBank || []).filter((b) =>
     (!bankSubject || (b.subject || "সাধারণ").trim() === bankSubject) &&
     (!bankFilter.trim() || b.question_text.toLowerCase().includes(bankFilter.toLowerCase()) || (b.subject || "").toLowerCase().includes(bankFilter.toLowerCase())));
