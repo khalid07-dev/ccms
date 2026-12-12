@@ -44,7 +44,9 @@ export function roomLabel(room: string | null | undefined, label: string): strin
   if (!room) return "";
   const v = room.trim();
   if (!v) return "";
-  if (/^রুম\b/i.test(v) || /^room\b/i.test(v)) return v;
+  // NOTE: \b does not work after Bengali letters (they are not \w), so
+  // test for the prefix followed by a space or end-of-string instead.
+  if (/^রুম(\s|$)/.test(v) || /^room(\s|$)/i.test(v)) return v;
   return `${label} ${v}`;
 }
 
