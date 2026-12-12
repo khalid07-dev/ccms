@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate, useParams, Link } from "react-router-dom";
+import { Navigate, useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
+import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, deleteStudentFromSupabase, logActivity, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bdt, bnNum, type Student, type Batch, type Course, type Payment, type AttendanceRec } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
@@ -38,6 +38,7 @@ export default function Students() {
   const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
   const { id } = useParams();
+  const navigate = useNavigate();
   const [db, setDb] = useState<DB>(getDB());
   const [q, setQ] = useState("");
   const [year, setYear] = useState("all");
@@ -51,6 +52,9 @@ export default function Students() {
   const [pwInfo, setPwInfo] = useState<{ name: string; roll: string; password: string } | null>(null);
   const [pwCopied, setPwCopied] = useState(false);
   const [pwNote, setPwNote] = useState("");
+  // Delete student (staff only, from the detail view).
+  const [delBusy, setDelBusy] = useState(false);
+  const [delNote, setDelNote] = useState("");
   // Password change (student's own profile).
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -66,6 +70,37 @@ export default function Students() {
     setPwCopied(false); setPwNote("");
     if (ok) setPwInfo({ name: s.full_name, roll: s.registration_no || s.student_id, password: temp });
     else setPwNote(t("পাসওয়ার্ড সেট করা যায়নি — ডাটাবেজে 021 মাইগ্রেশন চালানো হয়েছে কি না দেখুন।", "Could not set the password — check that migration 021 has been run in the database."));
+  }
+
+  // Delete a student permanently (staff only). The database cascades it:
+  // enrolments, fees/payments, attendance and exam results go with the
+  // student; quiz attempts stay but lose the name. Cannot be undone.
+  async function removeStudent(s: Student) {
+    if (!confirm(t("এই শিক্ষার্থীকে ডাটাবেজ থেকে সম্পূর্ণ মুছে ফেলবেন? তার ব্যাচ ভর্তি, ফি ও পেমেন্ট, উপস্থিতি এবং পরীক্ষার ফলও মুছে যাবে। এই কাজ ফেরানো যাবে না।", "Delete this student from the database completely? Their batch enrolments, fees and payments, attendance and exam results will also be deleted. This cannot be undone."))) return;
+    setDelBusy(true); setDelNote("");
+    if (isConfigured) {
+      const ok = await deleteStudentFromSupabase(s.id);
+      setDelBusy(false);
+      if (!ok) {
+        setDelNote(t("শিক্ষার্থী মুছা যায়নি — আবার চেষ্টা করুন।", "Could not delete the student — please try again."));
+        return;
+      }
+      void logActivity("delete", "student", s.id, { name: s.full_name });
+    } else {
+      // Demo mode (no Supabase): remove the student and their rows locally.
+      setDelBusy(false);
+      setDb((d) => ({
+        ...d,
+        students: d.students.filter((x) => x.id !== s.id),
+        enrollments: (d.enrollments || []).filter((x) => x.student_id !== s.id),
+        attendance: d.attendance.filter((x) => x.student_id !== s.id),
+        examResults: d.examResults.filter((x) => x.student_id !== s.id),
+        payments: d.payments.filter((x) => x.student_id !== s.id),
+        attempts: d.attempts.filter((x) => x.student_id !== s.id),
+      }));
+    }
+    navigate("/students", { replace: true });
+    loadFromSupabase().then((d) => d && setDb({ ...d }));
   }
 
   async function changeMyPassword(studentId: string) {
@@ -393,6 +428,14 @@ export default function Students() {
                   <button onClick={() => setPwInfo(null)} className="mt-2 ml-2 border px-4 py-1.5 rounded-lg text-sm">{t("লুকান", "Hide")}</button>
                 </div>
               )}
+            </Card>
+          )}
+          {!studentOnly && (
+            <Card>
+              <h3 className="font-bold text-red-700">{t("শিক্ষার্থী মুছুন", "Delete student")}</h3>
+              <p className="text-sm text-slate-500 mt-2">{t("ডাটাবেজ থেকে এই শিক্ষার্থীকে সম্পূর্ণ মুছে ফেলবে। তার ব্যাচ ভর্তি, ফি ও পেমেন্ট, উপস্থিতি এবং পরীক্ষার ফলও মুছে যাবে। কুইজের উত্তরগুলো থেকে যাবে, তবে নাম ছাড়া। এই কাজ ফেরানো যাবে না।", "Permanently deletes this student from the database. Their batch enrolments, fees and payments, attendance and exam results will also be deleted. Quiz attempts remain, but without a name. This cannot be undone.")}</p>
+              <button onClick={() => removeStudent(s)} disabled={delBusy} className="mt-3 bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-60">{delBusy ? t("মুছা হচ্ছে…", "Deleting…") : t("শিক্ষার্থী মুছুন", "Delete student")}</button>
+              {delNote && <p className="text-sm text-red-600 mt-2">{delNote}</p>}
             </Card>
           )}
           {isStudentSession && (

@@ -445,6 +445,19 @@ export async function deleteTeacherFromSupabase(id: string): Promise<boolean> {
   } catch { return false; }
 }
 
+// Delete a student row. The database cascades it: student_enrollments,
+// batch_students, attendance, exam_results, payments and
+// assignment_submissions rows for this student are deleted too (their
+// foreign keys are ON DELETE CASCADE); quiz_attempts keep their rows with
+// student_id set to NULL. Staff-only via the "staff manage" RLS policy.
+export async function deleteStudentFromSupabase(id: string): Promise<boolean> {
+  if (!isConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from("students").delete().eq("id", id);
+    return !error;
+  } catch { return false; }
+}
+
 export async function saveTeacherClassRecordToSupabase(rec: TeacherClassRecord): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
   try {
