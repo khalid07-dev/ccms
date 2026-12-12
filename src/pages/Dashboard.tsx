@@ -332,7 +332,7 @@ export default function Dashboard() {
     const ids = new Set<string>();
     db.students.forEach((s) => { if (s.batch_id === b.id) ids.add(s.id); });
     (db.enrollments || []).forEach((e) => { if (e.batch_id === b.id) ids.add(e.student_id); });
-    return { name: b.name, count: ids.size };
+    return { name: b.code ? `${b.name} (${b.code})` : b.name, count: ids.size };
   });
   const maxYear = Math.max(1, ...yearCounts.map(([, c]) => c));
   const maxBatch = Math.max(1, ...batchCounts.map((b) => b.count));
