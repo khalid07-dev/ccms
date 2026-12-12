@@ -35,6 +35,7 @@ export default function Expenses() {
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState("cash");
   const [paidTo, setPaidTo] = useState("");
+  const [receiptNo, setReceiptNo] = useState("");
   const [note, setNote] = useState("");
   const [voucherUrl, setVoucherUrl] = useState("");
   const [voucherBusy, setVoucherBusy] = useState(false);
@@ -96,7 +97,7 @@ export default function Expenses() {
   }
 
   function resetForm() {
-    setTitle(""); setAmount(""); setNote(""); setPaidTo("");
+    setTitle(""); setAmount(""); setNote(""); setPaidTo(""); setReceiptNo("");
     setCategory("printing"); setMethod("cash"); setDate(todayISO());
     setVoucherUrl(""); setVoucherError(""); setEditId(null);
   }
@@ -109,6 +110,7 @@ export default function Expenses() {
       id: editId || uid(), title: title.trim(), category,
       amount: Number(amount), date, method,
       note: note.trim() || undefined, paid_to: paidTo.trim() || undefined,
+      receipt_no: receiptNo.trim() || undefined,
       voucher_url: voucherUrl || undefined,
     };
     const sbId = await saveExpenseToSupabase(ex);
@@ -122,7 +124,7 @@ export default function Expenses() {
   function startEdit(ex: Expense) {
     setEditId(ex.id); setTitle(ex.title); setCategory(ex.category);
     setAmount(String(ex.amount)); setDate(ex.date); setMethod(ex.method);
-    setPaidTo(ex.paid_to || ""); setNote(ex.note || "");
+    setPaidTo(ex.paid_to || ""); setReceiptNo(ex.receipt_no || ""); setNote(ex.note || "");
     setVoucherUrl(ex.voucher_url || ""); setVoucherError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -180,7 +182,10 @@ export default function Expenses() {
               </select>
             </div>
             <input className={inputCls} placeholder={t("কাকে দেওয়া হলো (যেমন: প্রিন্টিং প্রেস)", "Paid to (e.g. printing press)")} value={paidTo} onChange={(e) => setPaidTo(e.target.value)} />
-            <input className={inputCls} placeholder={t("মন্তব্য", "Note")} value={note} onChange={(e) => setNote(e.target.value)} />
+            <div className="grid grid-cols-2 gap-3">
+              <input className={inputCls} placeholder={t("ভাউচার নম্বর (যেমন: VCH-001)", "Voucher no. (e.g. VCH-001)")} value={receiptNo} onChange={(e) => setReceiptNo(e.target.value)} />
+              <input className={inputCls} placeholder={t("মন্তব্য", "Note")} value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
             <div>
               <label className="text-sm font-medium">{t("ভাউচারের ছবি (প্রমাণ)", "Voucher photo (proof)")}</label>
               <input
@@ -244,6 +249,7 @@ export default function Expenses() {
                 <p className="text-xs text-slate-500 mt-0.5">
                   {ex.date} · {lang === "bn" ? METHOD_LABELS[ex.method]?.bn ?? ex.method : METHOD_LABELS[ex.method]?.en ?? ex.method}
                   {ex.paid_to ? ` · ${t("প্রাপক", "Paid to")}: ${ex.paid_to}` : ""}
+                  {ex.receipt_no ? ` · ${t("ভাউচার নং", "Voucher no.")}: ${ex.receipt_no}` : ""}
                   {ex.note ? ` · ${ex.note}` : ""}
                 </p>
               </div>

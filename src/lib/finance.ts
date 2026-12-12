@@ -176,6 +176,9 @@ export function incomeVsExpense(db: DB, expenses: Expense[] = db.expenses ?? [])
 // Accounts form). Slugs are stored in the DB; labels render in Bengali.
 export const EXPENSE_CATEGORIES: { value: string; bn: string; en: string }[] = [
   { value: "printing", bn: "ছাপা ও পোস্টার", en: "Printing & Posters" },
+  { value: "publicity", bn: "প্রচারণা", en: "Publicity & Promotion" },
+  { value: "hospitality", bn: "আপ্যায়ন", en: "Hospitality & Entertainment" },
+  { value: "teacher_payment", bn: "শিক্ষক পেমেন্ট", en: "Teacher Payments" },
   { value: "rent", bn: "অফিস ভাড়া", en: "Office Rent" },
   { value: "salary", bn: "বেতন ও সম্মানী", en: "Salaries" },
   { value: "utility", bn: "বিদ্যুৎ / পানি / গ্যাস", en: "Utilities" },
