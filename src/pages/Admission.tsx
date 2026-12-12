@@ -66,6 +66,11 @@ export default function Admission() {
               <p className="sm:col-span-2 text-xs text-slate-500">{t("ফির বকেয়া থাকলে রিমাইন্ডার মেসেজ অভিভাবকের এই মোবাইলে যাবে।", "If fees remain due, reminder messages will go to this guardian mobile.")}</p>
               <input className={inputCls} type="email" placeholder={t("ইমেইল", "Email")} value={f.email} onChange={(e) => set("email", e.target.value)} />
               <input className={inputCls} type="date" value={f.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} />
+              <select className={inputCls} value={f.gender} onChange={(e) => set("gender", e.target.value)} aria-label={t("লিঙ্গ", "Gender")}>
+                <option value="">{t("লিঙ্গ", "Gender")}</option>
+                <option value="male">{t("ছেলে", "Male")}</option>
+                <option value="female">{t("মেয়ে", "Female")}</option>
+              </select>
               <select className={inputCls} value={f.class_level} onChange={(e) => set("class_level", e.target.value)}>{["SSC", "HSC", "Admission"].map((c) => <option key={c}>{c}</option>)}</select>
               <select className={inputCls} value={f.group_name} onChange={(e) => set("group_name", e.target.value)}>{["Science", "Arts", "Commerce"].map((c) => <option key={c}>{c}</option>)}</select>
               <select className={inputCls} value={f.course_id} onChange={(e) => set("course_id", e.target.value)}>

@@ -7,7 +7,7 @@ import { isConfigured } from "../lib/supabase";
 import { bdt, bnNum, todayISO, type Payment } from "../lib/demo";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
-  studentLedger, dueList, lastPaymentDate, savePaymentToSupabase, type PaymentStatus,
+  studentLedger, dueList, lastPaymentDate, savePaymentToSupabase, nextReceiptNo, type PaymentStatus,
 } from "../lib/finance";
 
 const STATUS_TONE: Record<PaymentStatus, "green" | "amber" | "red" | "slate"> = {
@@ -17,6 +17,7 @@ const STATUS_TONE: Record<PaymentStatus, "green" | "amber" | "red" | "slate"> = 
 export default function Fees() {
   const { session, roles, loading, student, isStudentSession } = useAuth();
   const { t, lang } = useLang();
+  const methodLabel = (m: string) => m === "cash" ? t("নগদ", "Cash") : m === "bank" ? t("ব্যাংক", "Bank") : m;
   const [db, setDb] = useState<DB>(getDB());
   const [studentId, setStudentId] = useState(""); const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<"cash" | "bKash" | "Nagad" | "bank">("cash");
@@ -54,7 +55,7 @@ export default function Fees() {
   async function record(e: FormEvent) {
     e.preventDefault(); if (!studentId || !amount) return;
     setSaving(true); setMsg("");
-    const no = "RCP-" + String(db.payments.length + 1).padStart(4, "0");
+    const no = nextReceiptNo(db.payments);
     const p: Payment = {
       id: uid(), student_id: studentId, amount: Number(amount), method,
       date: payDate, receipt_no: no, note: note || undefined,
@@ -115,7 +116,7 @@ export default function Fees() {
               <td className="py-2 text-right">{bdt(l.paid, lang)}</td>
               <td className="py-2 text-right"><b className={l.remaining > 0 ? "text-red-600" : ""}>{bdt(l.remaining, lang)}</b></td>
               <td className="py-2">{lastPaymentDate(db, s.id) ?? "—"}</td>
-              <td className="py-2">{last ? `${last.method}${last.transaction_id ? " · " + last.transaction_id : ""}` : "—"}</td>
+              <td className="py-2">{last ? `${methodLabel(last.method)}${last.transaction_id ? " · " + last.transaction_id : ""}` : "—"}</td>
               <td className="py-2"><Badge tone={STATUS_TONE[l.status]}>{l.status}</Badge></td>
             </tr>;
           })}</tbody>
@@ -134,7 +135,7 @@ export default function Fees() {
         {ledger.payments.length ? ledger.payments.map((p) => (
           <div key={p.id} className="flex justify-between py-2 border-b last:border-0 text-sm">
             <span>{p.date} · {p.receipt_no}{p.transaction_id ? ` · ${p.transaction_id}` : ""}{p.installment_no && p.total_installments ? ` · ${t("কিস্তি", "Installment")} ${bnNum(p.installment_no, lang)}/${bnNum(p.total_installments, lang)}` : ""}{p.note ? ` · ${p.note}` : ""}</span>
-            <span><b>{bdt(p.amount, lang)}</b> · {p.method} <a href={`/print/receipt/${p.id}`} target="_blank" rel="noreferrer" className="text-royal text-xs">🖨 {t("রসিদ", "Receipt")}</a></span>
+            <span><b>{bdt(p.amount, lang)}</b> · {methodLabel(p.method)} <a href={`/print/receipt/${p.id}`} target="_blank" rel="noreferrer" className="text-royal text-xs">🖨 {t("রসিদ", "Receipt")}</a></span>
           </div>
         )) : <Empty text={t("কোনো পেমেন্ট নেই।", "No payments.")} />}
       </Card>}
@@ -175,7 +176,7 @@ export default function Fees() {
             <div className="space-y-1.5 text-sm">
               <p>{t("শিক্ষার্থী:", "Student:")} <b>{db.students.find((s) => s.id === receipt.student_id)?.full_name}</b></p>
               <p>{t("পরিমাণ:", "Amount:")} <b>{bdt(receipt.amount, lang)}</b></p>
-              <p>{t("মাধ্যম:", "Method:")} {receipt.method}</p>
+              <p>{t("মাধ্যম:", "Method:")} {methodLabel(receipt.method)}</p>
               <p>{t("তারিখ:", "Date:")} {receipt.date}</p>
               {receipt.transaction_id && <p>{t("ট্রানজাকশন আইডি:", "Transaction ID:")} {receipt.transaction_id}</p>}
               {receipt.installment_no && receipt.total_installments && <p>{t("কিস্তি:", "Installment:")} {bnNum(receipt.installment_no, lang)}/{bnNum(receipt.total_installments, lang)}</p>}

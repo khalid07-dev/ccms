@@ -3,11 +3,11 @@ import { Navigate, useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, deleteStudentFromSupabase, logActivity, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
+import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, deleteStudentFromSupabase, enrollStudentInBatch, logActivity, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
 import { studentLedger } from "../lib/finance";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bdt, bnNum, type Student, type Batch, type Course, type Payment, type AttendanceRec } from "../lib/demo";
-import { Card, Badge, Empty, inputCls } from "../components/ui";
+import { Card, Badge, Empty, inputCls, btnPrimary } from "../components/ui";
 
 const PAGE_SIZE = 10;
 type SortKey = "student_id" | "full_name" | "mobile" | "course" | "batch" | "admission_year" | "status";
@@ -57,6 +57,9 @@ export default function Students() {
   const [delBusy, setDelBusy] = useState(false);
   const [delArmed, setDelArmed] = useState(false);
   const [delNote, setDelNote] = useState("");
+  // Enrol in another batch (staff only, from the profile).
+  const [enrollBatchId, setEnrollBatchId] = useState("");
+  const [enrollNote, setEnrollNote] = useState("");
   // Password change (student's own profile).
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -314,6 +317,19 @@ export default function Students() {
     const attempts = selfReady && myAttempts
       ? myAttempts.map((a) => ({ id: `qa-${a.quiz_id}-${a.submitted_at}`, quiz_id: a.quiz_id, student_id: s.id, student_name: s.full_name, batch_id: "", date: a.submitted_at.slice(0, 10), score: a.score, total: a.total_marks, correct: a.correct_count, total_q: a.total_questions }))
       : db.attempts.filter((a) => a.student_id === s.id);
+    // Staff: enrol this student in another batch (the batch panel in Courses
+    // offers the same from the batch side).
+    async function enrollInBatch() {
+      if (!enrollBatchId || !s) return;
+      const b = db.batches.find((x) => x.id === enrollBatchId);
+      if (!b) return;
+      const year = db.academicYears.find((y) => y.is_current)?.id;
+      const err = await enrollStudentInBatch(s.id, b.id, b.course_id, year);
+      if (err) { setEnrollNote(t("ব্যাচে ভর্তি করা যায়নি — ", "Could not enrol — ") + err); return; }
+      setDb({ ...getDB() });
+      setEnrollNote(t("ভর্তি হয়েছে ✓ ", "Enrolled ✓ ") + `${b.name} (${b.code})`);
+      setEnrollBatchId("");
+    }
     const yearName = (db.academicYears || []).find((y) => y.id === s.academic_year_id)?.name;
     return (
       <div className="space-y-5">
@@ -322,6 +338,9 @@ export default function Students() {
           <h1 className="text-2xl font-bold text-navy">{s.full_name}</h1>
           <p className="text-slate-500 mt-1">{s.student_id}{s.registration_no ? ` · ${s.registration_no}` : ""} · {s.mobile} · {s.email || ""}</p>
           <p className="text-sm mt-2">{s.institution} · {s.class_level} · {s.group_name}</p>
+          {s.father_name || s.mother_name ? <p className="text-sm mt-1">{t("বাবা:", "Father:")} {s.father_name || "—"} · {t("মা:", "Mother:")} {s.mother_name || "—"}</p> : null}
+          {s.date_of_birth || s.gender ? <p className="text-sm mt-1">{s.date_of_birth ? `${t("জন্মতারিখ:", "Date of birth:")} ${s.date_of_birth}` : ""}{s.date_of_birth && s.gender ? " · " : ""}{s.gender ? `${t("লিঙ্গ:", "Gender:")} ${s.gender === "male" ? t("ছেলে", "Male") : s.gender === "female" ? t("মেয়ে", "Female") : s.gender}` : ""}</p> : null}
+          {s.address ? <p className="text-sm mt-1">{t("ঠিকানা:", "Address:")} {s.address}</p> : null}
           <div className="mt-3 flex gap-2 flex-wrap">
             <Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge>
             {s.admission_year ? <Badge tone="blue">{t("ভর্তি বছর", "Admission year")}: {bnNum(s.admission_year, lang)}</Badge> : null}
@@ -367,6 +386,21 @@ export default function Students() {
                   <p key={e.id} className="text-sm text-slate-500">{t("ভর্তি:", "Enrolled:")} {e.enrolled_at?.slice(0, 10)} · {e.status}</p>
                 ))}
               </>
+            )}
+            {!studentOnly && isStaffRole(roles) && (
+              <div className="mt-4 border-t pt-3">
+                <p className="text-sm font-medium">{t("অন্য ব্যাচে ভর্তি করুন", "Enrol in another batch")}</p>
+                <div className="flex gap-2 mt-2">
+                  <select className={inputCls} value={enrollBatchId} onChange={(e) => setEnrollBatchId(e.target.value)}>
+                    <option value="">{t("ব্যাচ বেছে নিন", "Choose a batch")}</option>
+                    {db.batches.filter((b) => !(db.enrollments || []).some((e) => e.student_id === s.id && e.batch_id === b.id)).map((b) => (
+                      <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                    ))}
+                  </select>
+                  <button type="button" className={btnPrimary} disabled={!enrollBatchId} onClick={() => void enrollInBatch()}>{t("ভর্তি করুন", "Enrol")}</button>
+                </div>
+                {enrollNote && <p className="text-sm mt-2 text-emerald-700">{enrollNote}</p>}
+              </div>
             )}
           </Card>
           <Card>

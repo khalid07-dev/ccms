@@ -8,7 +8,7 @@ export const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export interface Course { id: string; slug: string; title_bn: string; title_en: string; category: string; description?: string; thumbnail_url?: string; duration?: string; fee: number; discounted_fee?: number; total_classes: number; total_exams: number; lecture_sheets?: number; mode: string; is_published: boolean; sample?: boolean; code?: string; banner_image_url?: string; admission_fee?: number; start_date?: string; end_date?: string; teacher_id?: string; status?: "active" | "inactive"; features?: string[]; syllabus?: string; custom_fields?: CourseCustomField[]; }
 export interface Batch { id: string; course_id: string; code: string; name: string; teacher_id?: string; start_date?: string; end_date?: string; status: string; capacity: number; }
-export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; address?: string; status: string; batch_id?: string; admission_id?: string; admission_year?: number; registration_no?: string; academic_year_id?: string; demo_password?: string; guardian_name?: string; guardian_mobile?: string; guardian_relation?: string; }
+export interface Student { id: string; student_id: string; full_name: string; mobile: string; email?: string; class_level?: string; group_name?: string; institution?: string; address?: string; status: string; batch_id?: string; admission_id?: string; admission_year?: number; registration_no?: string; academic_year_id?: string; demo_password?: string; father_name?: string; mother_name?: string; date_of_birth?: string; gender?: string; guardian_name?: string; guardian_mobile?: string; guardian_relation?: string; }
 export interface AcademicYear { id: string; name: string; start_date?: string; end_date?: string; is_current: boolean; }
 export interface StudentEnrollment { id: string; student_id: string; batch_id: string; course_id: string; academic_year_id?: string; enrolled_at?: string; status: string; }
 export interface Teacher { id: string; full_name: string; subject: string; bio?: string; phone?: string; email?: string; address?: string; qualification?: string; specialization?: string; joining_date?: string; employment_status?: "active" | "on_leave" | "resigned"; assigned_course_ids?: string[]; assigned_batch_ids?: string[]; photo_url?: string; }
@@ -16,7 +16,7 @@ export interface TeacherClassRecord { id: string; teacher_id: string; batch_id?:
 export interface TeacherPayment { id: string; teacher_id: string; amount: number; paid_at: string; method: "cash" | "bKash" | "Nagad" | "bank"; note?: string; receipt_no?: string; }
 export interface CourseCustomField { id: string; course_id: string; field_name: string; field_type: "text" | "number" | "date" | "boolean" | "textarea"; field_value: string; sort_order?: number; }
 export interface ClassRoutine { id: string; course_id?: string; batch_id: string; teacher_id?: string; subject: string; day_of_week: string; start_time: string; end_time?: string; room?: string; class_type: "online" | "offline"; status: "draft" | "published" | "cancelled"; }
-export interface Admission { id: string; application_no: string; student_name: string; father_name?: string; mother_name?: string; mobile: string; email?: string; class_level?: string; course_id?: string; course_mode?: string; status: "pending" | "approved" | "rejected"; created_at: string; address?: string; guardian_name?: string; guardian_mobile?: string; guardian_relation?: string; }
+export interface Admission { id: string; application_no: string; student_name: string; father_name?: string; mother_name?: string; mobile: string; email?: string; date_of_birth?: string; gender?: string; class_level?: string; course_id?: string; course_mode?: string; status: "pending" | "approved" | "rejected"; created_at: string; address?: string; guardian_name?: string; guardian_mobile?: string; guardian_relation?: string; }
 export interface RoutineItem { day: string; time: string; subject: string; batch: string; teacher: string; }
 export interface AttendanceRec { id: string; batch_id: string; date: string; student_id: string; status: "present" | "absent" | "late"; }
 export interface Exam { id: string; title: string; subject: string; batch_id: string; date: string; total_marks: number; course_id?: string; mode?: "offline" | "online"; }
@@ -42,7 +42,7 @@ export interface DB {
   academicYears: AcademicYear[]; enrollments: StudentEnrollment[];
   teacherClassRecords: TeacherClassRecord[]; teacherPayments: TeacherPayment[];
   classRoutines: ClassRoutine[]; courseCustomFields: CourseCustomField[];
-  settings: { hero_bn: string; hero_en: string; phone: string; email: string; address: string };
+  settings: { hero_bn: string; hero_en: string; phone: string; email: string; address: string; show_notices?: boolean };
 }
 
 export const seedDB = (): DB => ({
@@ -165,6 +165,7 @@ export const seedDB = (): DB => ({
     hero_bn: "কনটেস্ট — বিশ্ববিদ্যালয় ভর্তি কোচিং",
     hero_en: "Contest — University Admission Coaching",
     phone: "01717138281", email: "contest.coaching@gmail.com", address: "বিনোদপুর বাজার, রাজশাহী বিশ্ববিদ্যালয়, রাজশাহী — মসজিদের পেছনের বিল্ডিং এ আমাদের শাখা।",
+    show_notices: true,
   },
 });
 

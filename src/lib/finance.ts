@@ -255,6 +255,21 @@ export async function deleteExpenseFromSupabase(id: string): Promise<boolean> {
 }
 
 // ---- Payments: Supabase ----------------------------------------------------------
+// Receipt numbers must be unique (UNIQUE on payments.receipt_no). The old
+// code generated "RCP-" + (payments.length + 1), which collides as soon as
+// rows were seeded or deleted: live there are 7 rows numbered RCP-0007…
+// RCP-0013, so length+1 produced RCP-0008 — already taken — and EVERY
+// payment save failed with "রসিদ দেওয়া হয়নি". Derive the next number
+// from the highest RCP-#### already in use instead.
+export function nextReceiptNo(payments: { receipt_no?: string }[]): string {
+  let max = 0;
+  for (const p of payments) {
+    const m = /^RCP-(\d+)$/.exec(p.receipt_no || "");
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return "RCP-" + String(max + 1).padStart(4, "0");
+}
+
 // Inserts into public.payments (003 + 012 columns). If the 012 columns are
 // not yet applied in the live DB, retries with the 003-only payload so the
 // record is still saved. Returns the Supabase id or null (never throws);

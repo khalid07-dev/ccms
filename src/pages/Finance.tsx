@@ -125,7 +125,8 @@ export default function Finance() {
           <Card><h2 className="font-bold mb-3">{t("শিক্ষক পেমেন্ট রিপোর্ট", "Teacher payment report")}</h2>
             {db.teachers.length ? db.teachers.map((teacher) => {
               const sum = teacherSalarySummary(db, teacher.id);
-              return <div key={teacher.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>{teacher.full_name} <span className="text-slate-400">· {bnNum(sum.classCount, lang)} {t("ক্লাস", "classes")}</span></span><span className="text-right">{t("অর্জিত", "Earned")} <b>{bdt(sum.totalEarned, lang)}</b> · {t("পরিশোধিত", "Paid")} {bdt(sum.totalPaid, lang)} · {t("বাকি", "Due")} <b className={sum.due > 0 ? "text-red-600" : ""}>{bdt(sum.due, lang)}</b></span></div>;
+              const lastPay = db.teacherPayments.filter((p) => p.teacher_id === teacher.id).sort((a, b) => b.paid_at.localeCompare(a.paid_at))[0];
+              return <div key={teacher.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span><Link to="/teachers" className="text-royal font-medium">{teacher.full_name}</Link> <span className="text-slate-400">· {bnNum(sum.classCount, lang)} {t("ক্লাস", "classes")}</span>{lastPay ? <span className="text-slate-400"> · {t("সর্বশেষ পেমেন্ট", "Last payment")}: {lastPay.paid_at} ({lastPay.receipt_no || "—"})</span> : null}</span><span className="text-right">{t("অর্জিত", "Earned")} <b>{bdt(sum.totalEarned, lang)}</b> · {t("পরিশোধিত", "Paid")} {bdt(sum.totalPaid, lang)} · {t("বাকি", "Due")} <b className={sum.due > 0 ? "text-red-600" : ""}>{bdt(sum.due, lang)}</b></span></div>;
             }) : <Empty text={t("কোনো শিক্ষক নেই।", "No teachers.")} />}
           </Card>
         </div>

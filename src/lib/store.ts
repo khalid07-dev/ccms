@@ -3,7 +3,7 @@
 import { supabase, isConfigured } from "./supabase";
 import { reportLiveError, clearLiveError } from "./liveStatus";
 import type { Session } from "@supabase/supabase-js";
-import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem, type Student } from "./demo";
+import { loadDemo, saveDemo, resetDemo, type DB, type Teacher, type TeacherClassRecord, type TeacherPayment, type Course, type CourseCustomField, type ClassRoutine, type Quiz, type QuestionBankItem, type Student, type Notice } from "./demo";
 export { resetDemo };
 
 export type { DB };
@@ -102,8 +102,8 @@ export async function loadFromSupabase(): Promise<DB | null> {
     // rows as if they were real.
     if (!courses.error && courses.data) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, lecture_sheets: c.lecture_sheets != null ? Number(c.lecture_sheets) : undefined, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
     if (!teachers.error && teachers.data) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
-    if (!students.error && students.data) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", address: s.address || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "", guardian_name: s.guardian_name || "", guardian_mobile: s.guardian_mobile || "", guardian_relation: s.guardian_relation || "" }));
-    if (!admissions.error && admissions.data) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10), address: a.address || "", guardian_name: a.guardian_name || "", guardian_mobile: a.guardian_mobile || "", guardian_relation: a.guardian_relation || "" }));
+    if (!students.error && students.data) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", address: s.address || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "", father_name: s.father_name || "", mother_name: s.mother_name || "", date_of_birth: s.date_of_birth || "", gender: s.gender || "", guardian_name: s.guardian_name || "", guardian_mobile: s.guardian_mobile || "", guardian_relation: s.guardian_relation || "" }));
+    if (!admissions.error && admissions.data) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mother_name: a.mother_name || "", mobile: a.mobile, email: a.email || "", date_of_birth: a.date_of_birth || "", gender: a.gender || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10), address: a.address || "", guardian_name: a.guardian_name || "", guardian_mobile: a.guardian_mobile || "", guardian_relation: a.guardian_relation || "" }));
     if (!batches.error && batches.data) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", end_date: b.end_date || "", status: b.status, capacity: b.capacity }));
     // Phase D: attendance (003) — best-effort, replace on success (even 0 rows).
     const att = await supabase.from("attendance").select("*").limit(500);
@@ -179,6 +179,10 @@ export async function loadFromSupabase(): Promise<DB | null> {
       const m: any = {}; s.data.forEach((r: any) => (m[r.key] = r.value));
       if (m.hero) { d.settings.hero_bn = m.hero.bn || d.settings.hero_bn; d.settings.hero_en = m.hero.en || d.settings.hero_en; }
       if (m.contact) { d.settings.phone = m.contact.phone || d.settings.phone; d.settings.email = m.contact.email || d.settings.email; d.settings.address = m.contact.address || d.settings.address; }
+      // Homepage display flags (Settings → থিম/হোমপেজ): the homepage
+      // reads these from getDB().settings — without this the notice
+      // toggle was stored but never honoured on the homepage.
+      if (m.homepage) { d.settings.show_notices = m.homepage.show_notices ?? d.settings.show_notices; }
     }
     // Phase B (006-008) — best-effort; skip silently if the tables/view
     // do not exist yet (migrations not run in the live DB). Replace on
@@ -206,14 +210,24 @@ export async function loadFromSupabase(): Promise<DB | null> {
       const rt = await supabase.from("routines").select("*").limit(500);
       if (!rt.error && rt.data) d.classRoutines = rt.data.map(mapRoutine);
     }
+    // Exams + results: these were never loaded here, so any page reading
+    // db.exams (e.g. Reports) silently kept the demo seed — the Reports
+    // exam tab showed demo exams ("সাপ্তাহিক পরীক্ষা", "মাসিক পরীক্ষা")
+    // instead of the live ones. Same mapping as the Exams page.
+    const [ex, rs] = await Promise.all([
+      supabase.from("exams").select("*").order("exam_date", { ascending: false }),
+      supabase.from("exam_results").select("*"),
+    ]);
+    if (!ex.error && ex.data) d.exams = ex.data.map((e: any) => ({ id: e.id, title: e.title, subject: e.subject || "", batch_id: e.batch_id || "", course_id: e.course_id || undefined, mode: (e.mode as "offline" | "online") || "offline", date: (e.exam_date || "").slice(0, 10), total_marks: Number(e.total_marks) || 100 }));
+    if (!rs.error && rs.data) d.examResults = rs.data.map((r: any) => ({ id: r.id, exam_id: r.exam_id, student_id: r.student_id, marks: Number(r.marks) || 0 }));
     // Overlay, don't overwrite: another effect may have replaced the cache
     // while this long load was running (e.g. the quiz-attempts fetch on
     // Results/Leaderboard). A blind setDB(d) would silently drop its rows.
     // Only the arrays this load owns are overlaid; everything else
-    // (attempts, notices, exams, ...) keeps the current cache's values.
+    // (attempts, notices, ...) keeps the current cache's values.
     const current = getDB();
     if (current !== d) {
-      const owned = ["courses", "teachers", "students", "admissions", "batches", "attendance", "quizzes", "questionBank", "academicYears", "enrollments", "payments", "fees", "expenses", "settings", "teacherClassRecords", "teacherPayments", "courseCustomFields", "classRoutines"] as const;
+      const owned = ["courses", "teachers", "students", "admissions", "batches", "attendance", "quizzes", "questionBank", "academicYears", "enrollments", "payments", "fees", "expenses", "settings", "teacherClassRecords", "teacherPayments", "courseCustomFields", "classRoutines", "exams", "examResults"] as const;
       const merged: any = { ...current };
       owned.forEach((k) => { merged[k] = (d as any)[k]; });
       setDB(merged);
@@ -256,6 +270,43 @@ export async function approveAdmissionRPC(admissionId: string): Promise<boolean>
     }
   });
   return ok;
+}
+
+// ---- Batch enrollment (manual, from the batch panel / student profile) --------
+// Enrolment previously only happened at admission approval, so an existing
+// student could never be added or moved to another batch through the UI —
+// which also made attendance and exam marks impossible for that batch.
+// Supabase first, local mirror; returns an error message or null on success.
+export async function enrollStudentInBatch(studentId: string, batchId: string, courseId: string, academicYearId?: string): Promise<string | null> {
+  const push = (d: any) => {
+    if (!d.enrollments.some((e: any) => e.student_id === studentId && e.batch_id === batchId)) {
+      d.enrollments.push({ id: uid(), student_id: studentId, batch_id: batchId, course_id: courseId, academic_year_id: academicYearId, status: "active", enrolled_at: new Date().toISOString().slice(0, 10) });
+    }
+  };
+  if (isConfigured && supabase) {
+    const { data, error } = await supabase.from("student_enrollments").insert({
+      student_id: studentId, batch_id: batchId, course_id: courseId,
+      academic_year_id: academicYearId || null, status: "active",
+    }).select("id").single();
+    if (error) return error.message;
+    mutate((d) => {
+      push(d);
+      const row = d.enrollments.find((e: any) => e.student_id === studentId && e.batch_id === batchId);
+      if (row && data?.id) row.id = data.id as string;
+    });
+    return null;
+  }
+  mutate((d) => push(d));
+  return null;
+}
+
+export async function removeEnrollmentFromBatch(studentId: string, batchId: string): Promise<boolean> {
+  if (isConfigured && supabase) {
+    const { error } = await supabase.from("student_enrollments").delete().eq("student_id", studentId).eq("batch_id", batchId);
+    if (error) return false;
+  }
+  mutate((d) => { d.enrollments = (d.enrollments || []).filter((e: any) => !(e.student_id === studentId && e.batch_id === batchId)); });
+  return true;
 }
 
 export async function saveQuizToSupabase(quiz: any): Promise<{ ok: boolean; error?: string }> {
@@ -1017,6 +1068,30 @@ export async function fetchPublicQuizzes(): Promise<Quiz[] | null> {
       batch_id: "", date: String(x.quiz_date || "").slice(0, 10), time_limit_min: 0,
       questions: [], is_active: x.is_active !== false,
       start_at: x.start_at || undefined, end_at: x.end_at || undefined,
+    }));
+  } catch { return null; }
+}
+
+// Published notices for the logged-out homepage (migration 033 lets anon
+// read published, in-date notices). Returns null when the read fails so
+// the homepage simply hides the section instead of showing demo text.
+export async function fetchPublicNotices(): Promise<Notice[] | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("notices")
+      .select("id,title,body,publish_date,pinned,attachment_url,attachment_name")
+      .eq("is_published", true)
+      .order("pinned", { ascending: false })
+      .order("publish_date", { ascending: false })
+      .limit(5);
+    if (error || !data) return null;
+    return data.map((x: any) => ({
+      id: String(x.id), title: String(x.title || ""), body: String(x.body || ""),
+      date: String(x.publish_date || "").slice(0, 10),
+      pinned: x.pinned === true,
+      attachment_url: x.attachment_url || undefined,
+      attachment_name: x.attachment_name || undefined,
     }));
   } catch { return null; }
 }

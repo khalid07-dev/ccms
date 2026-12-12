@@ -346,7 +346,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       <Reveal><div><h1 className="text-2xl md:text-3xl font-bold text-navy">{t("ড্যাশবোর্ড", "Dashboard")}</h1>
-      <p className="text-slate-500 mt-1">{isStudentSession && student ? `${student.full_name} · ${t("রোল:", "Roll:")} ${student.registration_no}` : `${session?.user.email} · ${roles.length ? roles.join(", ") : t("ভূমিকা পাওয়া যায়নি", "No role yet")}`}</p></div></Reveal>
+      <p className="text-slate-500 mt-1">{isStudentSession && student ? `${student.full_name} · ${t("রোল:", "Roll:")} ${student.registration_no}` : `${session?.user.email} · ${(() => { const staffRoles = roles.filter((r) => r !== "student"); return staffRoles.length ? staffRoles.join(", ") : (roles.length ? roles.join(", ") : t("ভূমিকা পাওয়া যায়নি", "No role yet")); })()}`}</p></div></Reveal>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s, i) => (
           <motion.div key={s.label} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>

@@ -11,7 +11,8 @@ import {
   type DB,
 } from "../lib/store";
 import { isConfigured } from "../lib/supabase";
-import { bdt, bnNum, todayISO, type Teacher, type TeacherClassRecord, type TeacherPayment } from "../lib/demo";
+import { bdt, bnNum, todayISO, type Teacher, type TeacherClassRecord, type TeacherPayment, type Expense } from "../lib/demo";
+import { saveExpenseToSupabase, deleteExpenseFromSupabase } from "../lib/finance";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import { isAdminRole } from "../components/Layout";
 
@@ -29,6 +30,9 @@ function statusTone(s?: string): "green" | "amber" | "red" | "slate" {
 }
 function statusLabel(s: string | undefined, t: (bn: string, en: string) => string) {
   return s === "active" ? t("সক্রিয়", "Active") : s === "on_leave" ? t("ছুটিতে", "On leave") : s === "resigned" ? t("পদত্যাগ করেছেন", "Resigned") : t("সক্রিয়", "Active");
+}
+function methodLabel(m: string, t: (bn: string, en: string) => string) {
+  return m === "cash" ? t("নগদ", "Cash") : m === "bank" ? t("ব্যাংক", "Bank") : m;
 }
 function exportCSV(rows: { teacher: string; period: string; classes: number; earned: number; paid: number; due: number }[], filename: string) {
   const header = ["Teacher", "Month/Year", "Classes", "Earned", "Paid", "Due"];
@@ -80,6 +84,7 @@ export default function Teachers() {
   const [crDuration, setCrDuration] = useState(60);
   const [crRate, setCrRate] = useState(0);
   const [crNote, setCrNote] = useState("");
+  const [crCount, setCrCount] = useState(1);
   const [crEditId, setCrEditId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [payDate, setPayDate] = useState(todayISO());
@@ -158,6 +163,7 @@ export default function Teachers() {
     });
     refresh(); setSaving(false);
     if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
+    else setNote(t(editId ? "শিক্ষক আপডেট হয়েছে ✓" : "শিক্ষক যোগ করা হয়েছে ✓", editId ? "Teacher updated ✓" : "Teacher added ✓"));
     setForm(emptyTeacher()); setEditId(null); setShowForm(false);
   }
 
@@ -184,33 +190,42 @@ export default function Teachers() {
 
   function startEditRecord(r: TeacherClassRecord) {
     setCrEditId(r.id); setCrDate(r.class_date); setCrBatch(r.batch_id || ""); setCrSubject(r.subject);
-    setCrDuration(r.duration_min); setCrRate(r.rate_per_class); setCrNote(r.note || "");
+    setCrDuration(r.duration_min); setCrRate(r.rate_per_class); setCrNote(r.note || ""); setCrCount(1);
   }
   async function submitRecord(e: FormEvent) {
     e.preventDefault();
     if (!selected || !crSubject.trim() || crDuration <= 0) return;
     setSaving(true);
     const batch = db.batches.find((b) => b.id === crBatch);
-    const rec: TeacherClassRecord = {
-      id: crEditId || uid(), teacher_id: selected.id, batch_id: crBatch || undefined,
-      course_id: batch?.course_id, subject: crSubject.trim(), class_date: crDate,
-      duration_min: crDuration, rate_per_class: crRate, amount: crAmount, note: crNote || undefined,
-    };
-    const realId = await saveTeacherClassRecordToSupabase(rec);
-    if (!realId && isConfigured) {
-      setNote(t("Supabase-এ সংরক্ষণ হয়নি — ক্লাস রেকর্ড সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the class record was not saved, please try again."));
-      setSaving(false);
-      return;
+    // Editing updates the one record; a new entry can record several
+    // identical classes at once (QA: 4 classes meant submitting the same
+    // form four times).
+    const count = crEditId ? 1 : Math.max(1, Math.min(30, Math.floor(crCount) || 1));
+    let saved = 0;
+    for (let i = 0; i < count; i++) {
+      const rec: TeacherClassRecord = {
+        id: crEditId || uid(), teacher_id: selected.id, batch_id: crBatch || undefined,
+        course_id: batch?.course_id, subject: crSubject.trim(), class_date: crDate,
+        duration_min: crDuration, rate_per_class: crRate, amount: crAmount, note: crNote || undefined,
+      };
+      const realId = await saveTeacherClassRecordToSupabase(rec);
+      if (!realId && isConfigured) {
+        setNote(t("Supabase-এ সংরক্ষণ হয়নি — ক্লাস রেকর্ড সংরক্ষিত হয়নি, আবার চেষ্টা করুন।", "Could not save to Supabase — the class record was not saved, please try again."));
+        setSaving(false);
+        return;
+      }
+      if (realId) void logActivity(crEditId ? "update" : "create", "teacher_class_record", realId, { teacher_id: selected.id, subject: rec.subject });
+      const finalId = realId || rec.id;
+      mutate((d) => {
+        if (crEditId) { const x = d.teacherClassRecords.find((y) => y.id === crEditId); if (x) Object.assign(x, rec, { id: finalId }); }
+        else d.teacherClassRecords.push({ ...rec, id: finalId });
+      });
+      saved++;
     }
-    if (realId) void logActivity(crEditId ? "update" : "create", "teacher_class_record", realId, { teacher_id: selected.id, subject: rec.subject });
-    const finalId = realId || rec.id;
-    mutate((d) => {
-      if (crEditId) { const x = d.teacherClassRecords.find((y) => y.id === crEditId); if (x) Object.assign(x, rec, { id: finalId }); }
-      else d.teacherClassRecords.push({ ...rec, id: finalId });
-    });
     refresh(); setSaving(false);
-    if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
-    setCrEditId(null); setCrSubject(""); setCrDuration(60); setCrRate(0); setCrNote(""); setCrBatch("");
+    if (!isConfigured) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
+    else if (saved > 1) setNote(t(`${saved}টি ক্লাস রেকর্ড সংরক্ষিত হয়েছে ✓`, `${saved} class records saved ✓`));
+    setCrEditId(null); setCrSubject(""); setCrDuration(60); setCrRate(0); setCrNote(""); setCrBatch(""); setCrCount(1);
   }
   async function removeRecord(id: string) {
     if (!confirm(t("এই ক্লাস রেকর্ডটি মুছবেন?", "Delete this class record?"))) return;
@@ -246,6 +261,21 @@ export default function Teachers() {
     if (realId) void logActivity("create", "teacher_payment", realId, { teacher_id: selected.id, amount: pay.amount });
     const finalId = realId || pay.id;
     mutate((d) => { d.teacherPayments.push({ ...pay, id: finalId }); });
+    // A teacher salary payment IS a cash expense: mirror it into the
+    // expense accounts (category শিক্ষক পেমেন্ট, linked to this teacher) so
+    // Finance মোট ব্যয় / লাভ and the ব্যয় হিসাব list agree with the salary
+    // system. QA found the payment invisible in profit before this.
+    const expense: Expense = {
+      id: uid(), title: `${t("শিক্ষক পেমেন্ট", "Teacher payment")} — ${selected.full_name}`,
+      category: "teacher_payment", amount: pay.amount, date: pay.paid_at, method: pay.method,
+      note: pay.note, receipt_no: pay.receipt_no, paid_to: selected.full_name, teacher_id: selected.id,
+    };
+    const expId = await saveExpenseToSupabase(expense);
+    if (expId) {
+      mutate((d) => { d.expenses.unshift({ ...expense, id: expId }); });
+    } else if (isConfigured) {
+      setNote(t("পেমেন্ট সংরক্ষিত হয়েছে, কিন্তু ব্যয় হিসাবে যোগ করা যায়নি — ব্যয় হিসাব পাতায় দেখে নিন।", "Payment saved, but it could not be added to the expense accounts — please check the Expenses page."));
+    }
     refresh(); setSaving(false);
     if (!realId) setNote(t("Supabase সংযুক্ত নয় — ডেমো মোডে স্থানীয়ভাবে সংরক্ষিত হয়েছে।", "Supabase not connected — saved locally in demo mode."));
     setPayAmount(0); setPayNote("");
@@ -262,7 +292,16 @@ export default function Teachers() {
       await deleteTeacherPaymentFromSupabase(id);
     }
     void logActivity("delete", "teacher_payment", id, {});
-    mutate((d) => { d.teacherPayments = d.teacherPayments.filter((p) => p.id !== id); });
+    // Also remove the mirrored expense row (same receipt number), so the
+    // books stay consistent after a payment is deleted.
+    const mirrored = db.expenses.filter((e) => e.category === "teacher_payment" && e.receipt_no && e.receipt_no === db.teacherPayments.find((p) => p.id === id)?.receipt_no);
+    for (const e of mirrored) {
+      if (isConfigured && isUuid(e.id)) await deleteExpenseFromSupabase(e.id);
+    }
+    mutate((d) => {
+      d.teacherPayments = d.teacherPayments.filter((p) => p.id !== id);
+      if (mirrored.length) d.expenses = d.expenses.filter((e) => !mirrored.some((m) => m.id === e.id));
+    });
     refresh();
   }
 
@@ -362,6 +401,7 @@ export default function Teachers() {
                       <b>{x.full_name}</b>{" "}
                       <Badge tone={statusTone(x.employment_status)}>{statusLabel(x.employment_status, t)}</Badge>
                       <p className="text-sm text-slate-500">{x.subject}{x.specialization ? ` · ${x.specialization}` : ""} · {x.phone || ""}</p>
+                      {x.qualification || x.joining_date ? <p className="text-xs text-slate-400">{x.qualification || ""}{x.qualification && x.joining_date ? " · " : ""}{x.joining_date ? `${t("যোগদান", "Joined")}: ${x.joining_date}` : ""}</p> : null}
                       <p className="text-xs text-slate-400">{x.email || ""}</p>
                       <p className="text-xs text-slate-500 mt-1">
                         {t("আয়", "Earned")}: {bdt(s.totalEarned, lang)} · {t("পরিশোধিত", "Paid")}: {bdt(s.totalPaid, lang)} · {t("বাকি", "Due")}: {bdt(s.due, lang)} · {t("ক্লাস", "Classes")}: {bnNum(s.classCount, lang)}
@@ -460,11 +500,12 @@ export default function Teachers() {
                 <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={crSubject} onChange={(e) => setCrSubject(e.target.value)} required />
                 <input className={inputCls} type="number" min={1} placeholder={t("সময় (মিনিট)", "Duration (min)")} value={crDuration} onChange={(e) => setCrDuration(Number(e.target.value) || 0)} required />
                 <input className={inputCls} type="number" min={0} step="0.01" placeholder={t("প্রতি ক্লাস হার (৳)", "Rate per class (৳)")} value={crRate} onChange={(e) => setCrRate(Number(e.target.value) || 0)} required />
+                <input className={inputCls} type="number" min={1} max={30} placeholder={t("ক্লাস সংখ্যা", "No. of classes")} value={crCount} onChange={(e) => setCrCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} disabled={!!crEditId} />
                 <input className={inputCls} placeholder={t("নোট", "Note")} value={crNote} onChange={(e) => setCrNote(e.target.value)} />
                 <div className="sm:col-span-3 lg:col-span-6 flex items-center gap-3">
-                  <span className="text-sm text-slate-500">{t("পরিমাণ", "Amount")}: <b>{bdt(crAmount, lang)}</b> ({t("স্বয়ংক্রিয়", "auto")})</span>
+                  <span className="text-sm text-slate-500">{t("পরিমাণ", "Amount")}: <b>{bdt(crAmount, lang)}</b> ({t("স্বয়ংক্রিয়", "auto")}){crCount > 1 && !crEditId ? <> · {t("মোট", "Total")}: <b>{bdt(crAmount * crCount, lang)}</b> ({bnNum(crCount, lang)} {t("ক্লাস", "classes")})</> : null}</span>
                   <button className={btnPrimary} disabled={saving}>{crEditId ? t("আপডেট", "Update") : t("যোগ করুন", "Add")}</button>
-                  {crEditId && <button type="button" className={btnGhost} onClick={() => { setCrEditId(null); setCrSubject(""); setCrDuration(60); setCrRate(0); setCrNote(""); }}>{t("বাতিল", "Cancel")}</button>}
+                  {crEditId && <button type="button" className={btnGhost} onClick={() => { setCrEditId(null); setCrSubject(""); setCrDuration(60); setCrRate(0); setCrNote(""); setCrCount(1); }}>{t("বাতিল", "Cancel")}</button>}
                 </div>
               </form>
             )}
@@ -506,7 +547,7 @@ export default function Teachers() {
                   <tbody>
                     {teacherPayments.map((p) => (
                       <tr key={p.id} className="border-b last:border-0">
-                        <td className="py-2">{p.paid_at}</td><td>{bdt(p.amount, lang)}</td><td>{p.method}</td><td>{p.receipt_no || "—"}</td><td>{p.note || "—"}</td>
+                        <td className="py-2">{p.paid_at}</td><td>{bdt(p.amount, lang)}</td><td>{methodLabel(p.method, t)}</td><td>{p.receipt_no || "—"}</td><td>{p.note || "—"}</td>
                         {staff && <td className="text-right"><button className="text-red-600 text-xs" onClick={() => removePayment(p.id)}>{t("মুছুন", "Delete")}</button></td>}
                       </tr>
                     ))}

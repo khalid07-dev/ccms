@@ -3,6 +3,8 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, type DB } from "../lib/store";
+import { studentLedger } from "../lib/finance";
+import { supabase, isConfigured } from "../lib/supabase";
 import { bdt, bnNum } from "../lib/demo";
 import { Card, Empty } from "../components/ui";
 import { isAdminRole } from "../components/Layout";
@@ -45,34 +47,51 @@ export default function Reports() {
 
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
 
+  // Quiz attempts: loadFromSupabase never loads them, so db.attempts was
+  // the demo seed (qa1–qa3) and the exam tab reported "৩টি কুইজ প্রচেষ্টা"
+  // that never happened. Fetch the server rows (staff only) like the
+  // Dashboard does, so Reports counts real attempts only.
+  useEffect(() => {
+    if (!isConfigured || !supabase || !session) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from("quiz_attempts").select("*").order("submitted_at", { ascending: false }).limit(500);
+        if (cancelled || error || !data) return;
+        const base = getDB();
+        const serverAttempts = (data as any[]).map((r) => {
+          const st = base.students.find((s) => s.id === r.student_id);
+          return { id: String(r.id), quiz_id: r.quiz_id, student_id: r.student_id || r.user_id || "", student_name: st?.full_name || (session?.user.user_metadata as any)?.full_name || "শিক্ষার্থী", batch_id: st?.batch_id || "", date: (r.submitted_at || "").slice(0, 10), score: Number(r.score ?? 0), total: Number(r.total_marks ?? 0), correct: Number(r.correct_count ?? 0), total_q: Number(r.total_questions ?? 0) };
+        });
+        if (!cancelled) setDb((prev) => ({ ...prev, attempts: serverAttempts }));
+      } catch { /* keep current attempts on failure */ }
+    })();
+    return () => { cancelled = true; };
+  }, [session?.user.id]);
+
+  // Students per batch: batch membership lives in student_enrollments —
+  // the legacy students.batch_id column is empty for live students, so
+  // counting by it showed ০ for every batch. Count enrolments (active),
+  // falling back to the legacy column for rows that still use it.
+  const batchStudentCount = (batchId: string): number => {
+    const ids = new Set<string>();
+    db.enrollments.filter((e) => e.batch_id === batchId && e.status === "active").forEach((e) => ids.add(e.student_id));
+    db.students.filter((s) => s.batch_id === batchId).forEach((s) => ids.add(s.id));
+    return ids.size;
+  };
+
+  // Expected fee per student: the SAME ledger total the Fees page, the
+  // student profile and Finance use (course fee + admission fee). The old
+  // code summed only the fee structures, so it understated every total
+  // (e.g. মানবিক ৳১,০০০ instead of ৳৬,০০০) and Reports disagreed with
+  // Finance — মোট ফি ৳৯০,০০০ instead of ৳১০৬,০০০.
+  const expectedFee = (studentId: string): number => studentLedger(db, studentId)?.totalFee ?? 0;
+
   const collected = useMemo(() => db.payments.reduce((a, p) => a + p.amount, 0), [db]);
   const byMethod = ["cash", "bKash", "Nagad", "bank"].map((m) => ({ m, v: db.payments.filter((p) => p.method === m).reduce((a, p) => a + p.amount, 0) }));
   const maxMethod = Math.max(1, ...byMethod.map((x) => x.v));
   const attTotal = db.attendance.length;
   const attPresent = db.attendance.filter((a) => a.status !== "absent").length;
-
-  // Expected fee per student: fee_structures for enrolled courses, else the
-  // course's discounted fee / fee. Never invented — only from stored data.
-  const expectedFee = (studentId: string): number => {
-    const st = db.students.find((s) => s.id === studentId);
-    if (!st) return 0;
-    const courseIds = new Set<string>();
-    db.enrollments.filter((e) => e.student_id === studentId && e.status === "active").forEach((e) => courseIds.add(e.course_id));
-    if (st.batch_id) {
-      const b = db.batches.find((x) => x.id === st.batch_id);
-      if (b) courseIds.add(b.course_id);
-    }
-    let total = 0;
-    courseIds.forEach((cid) => {
-      const fees = db.fees.filter((f) => f.course_id === cid);
-      if (fees.length) total += fees.reduce((a, f) => a + f.amount, 0);
-      else {
-        const c = db.courses.find((x) => x.id === cid);
-        if (c) total += c.discounted_fee ?? c.fee;
-      }
-    });
-    return total;
-  };
 
   const report = useMemo((): { cards: { label: string; value: string }[]; headers: string[]; rows: (string | number)[][]; filename: string } => {
     switch (kind) {
@@ -115,7 +134,7 @@ export default function Reports() {
         return {
           cards: [{ label: t("মোট ব্যাচ", "Total batches"), value: bnNum(db.batches.length, lang) }],
           headers: [t("ব্যাচ", "Batch"), t("কোড", "Code"), t("কোর্স", "Course"), t("শিক্ষার্থী", "Students"), t("ধারণক্ষমতা", "Capacity")],
-          rows: db.batches.map((b) => [b.name, b.code, db.courses.find((c) => c.id === b.course_id)?.title_bn || "", db.students.filter((s) => s.batch_id === b.id).length, b.capacity]),
+          rows: db.batches.map((b) => [b.name, b.code, db.courses.find((c) => c.id === b.course_id)?.title_bn || "", batchStudentCount(b.id), b.capacity]),
           filename: "batch-wise-students.csv",
         };
       }
@@ -275,7 +294,7 @@ export default function Reports() {
           <p className="text-sm mt-2">{t("মোট পরীক্ষা:", "Total exams:")} <b>{bnNum(db.exams.length, lang)}</b> · {t("কুইজে অংশগ্রহণ:", "Quiz attempts:")} <b>{bnNum(db.attempts.length, lang)}</b></p>
         </Card>
         <Card><h2 className="font-bold mb-3">{t("ব্যাচ অনুযায়ী শিক্ষার্থী", "Students by batch")}</h2>
-          {db.batches.map((b) => <Bar key={b.id} label={b.code} value={db.students.filter((s) => s.batch_id === b.id).length} max={Math.max(1, ...db.batches.map((x) => db.students.filter((s) => s.batch_id === x.id).length))} />)}
+          {db.batches.map((b) => <Bar key={b.id} label={b.code} value={batchStudentCount(b.id)} max={Math.max(1, ...db.batches.map((x) => batchStudentCount(x.id)))} />)}
         </Card>
       </div>
 
@@ -319,7 +338,7 @@ export default function Reports() {
             </table>
           ) : <Empty text={t("এই রিপোর্টের জন্য কোনো তথ্য নেই।", "No data for this report.")} />}
         </div>
-        {kind === "due" && <p className="text-xs text-slate-500 mt-3">{t("প্রত্যাশিত ফি: ভর্তি করা কোর্সের ফি স্ট্রাকচার থেকে (না থাকলে কোর্সের ছাড়কৃত/নিয়মিত ফি)।", "Expected fee comes from the enrolled course's fee structure (or the course's discounted / regular fee when no structure exists).")}</p>}
+        {kind === "due" && <p className="text-xs text-slate-500 mt-3">{t("প্রত্যাশিত ফি: কোর্স ফি + ভর্তি ফি — ফি পেজ, শিক্ষার্থী প্রোফাইল ও অ্যাকাউন্টসের মতোই।", "Expected fee: course fee + admission fee — the same as the Fees page, student profile and Accounts.")}</p>}
         {kind === "exam" && <p className="text-xs text-slate-500 mt-3">{t("পাসের হার মোট নম্বরের ৪০% ধরে হিসাব করা হয়েছে।", "Pass rate is calculated at 40% of total marks.")}</p>}
       </Card>
     </div>

@@ -565,7 +565,7 @@ export default function Routine() {
             </div>
             <label className="text-sm">
               {t("রুম", "Room")}
-              <input className={inputCls + " mt-1"} value={form.room} onChange={(e) => setForm({ ...form, room: e.target.value })} placeholder={t("যেমন: রুম ২০১", "e.g. Room 201")} />
+              <input className={inputCls + " mt-1"} value={form.room} onChange={(e) => setForm({ ...form, room: e.target.value })} placeholder={t("যেমন: ২০১", "e.g. 201")} />
             </label>
             <label className="text-sm">
               {t("ক্লাসের ধরন", "Class type")}

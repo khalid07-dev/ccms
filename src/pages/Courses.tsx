@@ -6,6 +6,7 @@ import {
   getDB, loadFromSupabase, mutate, uid, type DB, logActivity,
   saveCourseToSupabase, deleteCourseFromSupabase, uploadCourseThumbnail,
   saveCourseCustomFieldToSupabase, deleteCourseCustomFieldFromSupabase,
+  enrollStudentInBatch, removeEnrollmentFromBatch,
 } from "../lib/store";
 import { bdt, bnNum, type Batch, type Course, type CourseCustomField } from "../lib/demo";
 import { supabase, isConfigured } from "../lib/supabase";
@@ -130,6 +131,12 @@ export default function Courses() {
   const [bSearch, setBSearch] = useState("");
   const [bCourseFilter, setBCourseFilter] = useState("all");
   const [bStatusFilter, setBStatusFilter] = useState("all");
+  // Manual batch enrollment (QA: the UI offered no way to enrol an existing
+  // student into a batch — only admission approval did).
+  const [enrollStudentId, setEnrollStudentId] = useState("");
+  const [enrollNote, setEnrollNote] = useState("");
+  const [enrollBusy, setEnrollBusy] = useState(false);
+  const [unEnrollArm, setUnEnrollArm] = useState<string | null>(null);
   // Custom-field form (per selected course)
   const [cfName, setCfName] = useState(""); const [cfType, setCfType] = useState<CourseCustomField["field_type"]>("text");
   const [cfValue, setCfValue] = useState(""); const [cfEditingId, setCfEditingId] = useState<string | null>(null);
@@ -407,6 +414,27 @@ export default function Courses() {
     }
     return true;
   });
+  async function enrollIntoBatch() {
+    if (!selectedBatch || !enrollStudentId) return;
+    const s = db.students.find((x) => x.id === enrollStudentId);
+    if (!s) return;
+    setEnrollBusy(true); setEnrollNote("");
+    const year = db.academicYears.find((y) => y.is_current)?.id;
+    const err = await enrollStudentInBatch(s.id, selectedBatch.id, selectedBatch.course_id, year);
+    setEnrollBusy(false);
+    if (err) { setEnrollNote(t("ভর্তি করা যায়নি — ", "Could not enrol — ") + err); return; }
+    setDb({ ...getDB() });
+    setEnrollNote(t("ভর্তি হয়েছে ✓ ", "Enrolled ✓ ") + s.full_name);
+    setEnrollStudentId("");
+  }
+  async function removeFromBatch(studentId: string) {
+    if (!selectedBatch) return;
+    const ok = await removeEnrollmentFromBatch(studentId, selectedBatch.id);
+    if (!ok) { setEnrollNote(t("ব্যাচ থেকে সরানো যায়নি — আবার চেষ্টা করুন।", "Could not remove from batch — please try again.")); return; }
+    setDb({ ...getDB() });
+    setUnEnrollArm(null);
+    setEnrollNote(t("ব্যাচ থেকে সরানো হয়েছে।", "Removed from batch."));
+  }
   const selectedBatch = bSelectedId ? db.batches.find((b) => b.id === bSelectedId) : undefined;
   const selectedBatchStudents = selectedBatch ? batchStudents(selectedBatch.id) : [];
 
@@ -660,7 +688,7 @@ export default function Courses() {
                   ) : (
                     <div className="overflow-x-auto mt-3">
                       <table className="w-full text-sm">
-                        <thead><tr className="text-left text-slate-500 border-b"><th className="py-2 pr-2">{t("নাম", "Name")}</th><th className="py-2 pr-2">{t("আইডি", "ID")}</th><th className="py-2 pr-2">{t("মোবাইল", "Mobile")}</th><th className="py-2 pr-2">{t("শ্রেণি", "Class")}</th></tr></thead>
+                        <thead><tr className="text-left text-slate-500 border-b"><th className="py-2 pr-2">{t("নাম", "Name")}</th><th className="py-2 pr-2">{t("আইডি", "ID")}</th><th className="py-2 pr-2">{t("মোবাইল", "Mobile")}</th><th className="py-2 pr-2">{t("শ্রেণি", "Class")}</th>{staff && <th></th>}</tr></thead>
                         <tbody>
                           {selectedBatchStudents.map((s) => (
                             <tr key={s.id} className="border-t">
@@ -668,10 +696,31 @@ export default function Courses() {
                               <td className="py-2 pr-2">{s.student_id}</td>
                               <td className="py-2 pr-2">{s.mobile}</td>
                               <td className="py-2 pr-2">{s.class_level ?? "—"}</td>
+                              {staff && <td className="py-2 pr-2 text-right">
+                                {unEnrollArm === s.id
+                                  ? <button className="text-red-600 text-xs" onClick={() => void removeFromBatch(s.id)}>{t("নিশ্চিত সরান", "Confirm remove")}</button>
+                                  : <button className="text-red-600 text-xs" onClick={() => setUnEnrollArm(s.id)}>{t("সরান", "Remove")}</button>}
+                              </td>}
                             </tr>
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  )}
+                  {staff && (
+                    <div className="mt-4 border-t pt-3">
+                      <p className="text-sm font-medium">{t("শিক্ষার্থী যোগ করুন", "Add a student")}</p>
+                      <div className="flex gap-2 mt-2">
+                        <select className={inputCls} value={enrollStudentId} onChange={(e) => setEnrollStudentId(e.target.value)} disabled={selectedBatchStudents.length >= selectedBatch.capacity}>
+                          <option value="">{t("শিক্ষার্থী বেছে নিন", "Choose a student")}</option>
+                          {db.students.filter((s) => !selectedBatchStudents.some((x) => x.id === s.id)).map((s) => (
+                            <option key={s.id} value={s.id}>{s.full_name} ({s.student_id})</option>
+                          ))}
+                        </select>
+                        <button type="button" className={btnPrimary} disabled={!enrollStudentId || enrollBusy || selectedBatchStudents.length >= selectedBatch.capacity} onClick={() => void enrollIntoBatch()}>{enrollBusy ? t("হচ্ছে…", "Working…") : t("যোগ করুন", "Add")}</button>
+                      </div>
+                      {selectedBatchStudents.length >= selectedBatch.capacity && <p className="text-sm text-amber-700 mt-1">{t("ব্যাচ পূর্ণ — আর শিক্ষার্থী যোগ করা যাবে না।", "Batch is full — no more students can be added.")}</p>}
+                      {enrollNote && <p className="text-sm mt-2 text-emerald-700">{enrollNote}</p>}
                     </div>
                   )}
                 </Card>

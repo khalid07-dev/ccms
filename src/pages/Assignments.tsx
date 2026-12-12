@@ -14,7 +14,7 @@ const BUCKET = "course-materials";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (id: string) => UUID_RE.test(id);
 
-export interface Assignment { id: string; course_id?: string; batch_id?: string; title: string; description: string; due_date?: string; total_marks: number; created_at: string }
+export interface Assignment { id: string; course_id?: string; batch_id?: string; title: string; subject?: string; description: string; due_date?: string; total_marks: number; created_at: string }
 export interface AssignmentSubmission { id: string; assignment_id: string; student_id: string; file_url?: string; text_answer?: string; submitted_at: string; marks?: number; feedback?: string }
 
 function loadLocal(): { assignments: Assignment[]; submissions: AssignmentSubmission[] } {
@@ -26,7 +26,7 @@ function saveLocal(a: Assignment[], s: AssignmentSubmission[]) { try { localStor
 async function saveAssignmentToSupabase(a: Assignment): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
   try {
-    const payload: any = { course_id: a.course_id && isUuid(a.course_id) ? a.course_id : null, batch_id: a.batch_id && isUuid(a.batch_id) ? a.batch_id : null, title: a.title, description: a.description || "", due_date: a.due_date || null, total_marks: a.total_marks };
+    const payload: any = { course_id: a.course_id && isUuid(a.course_id) ? a.course_id : null, batch_id: a.batch_id && isUuid(a.batch_id) ? a.batch_id : null, title: a.title, subject: a.subject || "", description: a.description || "", due_date: a.due_date || null, total_marks: a.total_marks };
     let res;
     if (a.id && isUuid(a.id)) res = await supabase.from("assignments").update(payload).eq("id", a.id).select("id").single();
     else res = await supabase.from("assignments").insert(payload).select("id").single();
@@ -76,7 +76,7 @@ export default function Assignments() {
   const [msg, setMsg] = useState("");
   const [selId, setSelId] = useState("");
   // staff form
-  const [title, setTitle] = useState(""); const [desc, setDesc] = useState("");
+  const [title, setTitle] = useState(""); const [desc, setDesc] = useState(""); const [subject, setSubject] = useState("");
   const [courseId, setCourseId] = useState(""); const [batchId, setBatchId] = useState("");
   const [dueDate, setDueDate] = useState(""); const [total, setTotal] = useState("100");
   const [editingId, setEditingId] = useState("");
@@ -96,7 +96,7 @@ export default function Assignments() {
           supabase.from("assignments").select("*").order("due_date", { ascending: true }),
           supabase.from("assignment_submissions").select("*").order("submitted_at", { ascending: false }),
         ]);
-        if (!a.error && a.data) setAssignments(a.data.map((r: any) => ({ id: r.id, course_id: r.course_id || undefined, batch_id: r.batch_id || undefined, title: r.title, description: r.description || "", due_date: r.due_date || undefined, total_marks: Number(r.total_marks) || 100, created_at: (r.created_at || "").slice(0, 10) })));
+        if (!a.error && a.data) setAssignments(a.data.map((r: any) => ({ id: r.id, course_id: r.course_id || undefined, batch_id: r.batch_id || undefined, title: r.title, subject: r.subject || "", description: r.description || "", due_date: r.due_date || undefined, total_marks: Number(r.total_marks) || 100, created_at: (r.created_at || "").slice(0, 10) })));
         if (!s.error && s.data) setSubmissions(s.data.map((r: any) => ({ id: r.id, assignment_id: r.assignment_id, student_id: r.student_id, file_url: r.file_url || undefined, text_answer: r.text_answer || undefined, submitted_at: (r.submitted_at || "").slice(0, 16), marks: r.marks != null ? Number(r.marks) : undefined, feedback: r.feedback || undefined })));
       } catch { /* localStorage fallback already in state */ }
     })();
@@ -138,14 +138,14 @@ export default function Assignments() {
   const batchName = (id?: string) => db.batches.find((b) => b.id === id)?.name || "";
 
   function startEdit(a: Assignment) {
-    setEditingId(a.id); setTitle(a.title); setDesc(a.description); setCourseId(a.course_id || "");
+    setEditingId(a.id); setTitle(a.title); setSubject(a.subject || ""); setDesc(a.description); setCourseId(a.course_id || "");
     setBatchId(a.batch_id || ""); setDueDate(a.due_date || ""); setTotal(String(a.total_marks));
   }
-  function resetForm() { setEditingId(""); setTitle(""); setDesc(""); setCourseId(""); setBatchId(""); setDueDate(""); setTotal("100"); }
+  function resetForm() { setEditingId(""); setTitle(""); setSubject(""); setDesc(""); setCourseId(""); setBatchId(""); setDueDate(""); setTotal("100"); }
   async function saveAssignment(e: FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
-    const rec: Assignment = { id: editingId || uid(), course_id: courseId || undefined, batch_id: batchId || undefined, title: title.trim(), description: desc.trim(), due_date: dueDate || undefined, total_marks: Number(total) || 100, created_at: new Date().toISOString().slice(0, 10) };
+    const rec: Assignment = { id: editingId || uid(), course_id: courseId || undefined, batch_id: batchId || undefined, title: title.trim(), subject: subject.trim() || undefined, description: desc.trim(), due_date: dueDate || undefined, total_marks: Number(total) || 100, created_at: new Date().toISOString().slice(0, 10) };
     const sbId = await saveAssignmentToSupabase(rec);
     const finalId = sbId || rec.id;
     setAssignments((prev) => {
@@ -205,12 +205,13 @@ export default function Assignments() {
           {visible.length ? visible.map((a) => { const subs = submissions.filter((s) => s.assignment_id === a.id); const mine = me ? subs.find((s) => s.student_id === me.id) : undefined; return (
             <button key={a.id} onClick={() => { setSelId(a.id); setAnswer(mine?.text_answer || ""); setFileUrl(mine?.file_url || ""); setUploadNote(""); }} className={`w-full text-left py-3 border-b last:border-0 ${selId === a.id ? "bg-slate-50" : ""}`}>
               <span className="flex justify-between gap-2"><b>{a.title}</b>{isOverdue(a) ? <Badge tone="red">{t("সময় শেষ", "Overdue")}</Badge> : a.due_date ? <Badge tone="amber">{t("শেষ তারিখ", "Due")} {a.due_date}</Badge> : null}</span>
-              <p className="text-sm text-slate-500">{courseName(a.course_id)}{a.batch_id ? ` · ${batchName(a.batch_id)}` : ""} · {t("মোট", "Total")} {bnNum(a.total_marks, lang)}{staff ? ` · ${bnNum(subs.length, lang)} ${t("জমা", "submissions")}` : mine ? ` · ${mine.marks != null ? `${t("নম্বর", "Marks")} ${bnNum(mine.marks, lang)}` : t("জমা হয়েছে", "Submitted")}` : ""}</p>
+              <p className="text-sm text-slate-500">{a.subject ? `${a.subject} · ` : ""}{courseName(a.course_id)}{a.batch_id ? ` · ${batchName(a.batch_id)}` : ""} · {t("মোট", "Total")} {bnNum(a.total_marks, lang)}{staff ? ` · ${bnNum(subs.length, lang)} ${t("জমা", "submissions")}` : mine ? ` · ${mine.marks != null ? `${t("নম্বর", "Marks")} ${bnNum(mine.marks, lang)}` : t("জমা হয়েছে", "Submitted")}` : ""}</p>
             </button>); }) : <Empty text={t("কোনো অ্যাসাইনমেন্ট নেই।", "No assignments.")} />}
         </Card>
         {staff && <Card><h2 className="font-bold mb-3">{editingId ? t("অ্যাসাইনমেন্ট সম্পাদনা", "Edit assignment") : t("নতুন অ্যাসাইনমেন্ট", "New assignment")}</h2>
           <form onSubmit={saveAssignment} className="space-y-3">
             <input className={inputCls} placeholder={t("শিরোনাম *", "Title *")} value={title} onChange={(e) => setTitle(e.target.value)} required />
+            <input className={inputCls} placeholder={t("বিষয় (যেমন: পদার্থবিজ্ঞান)", "Subject (e.g. Physics)")} value={subject} onChange={(e) => setSubject(e.target.value)} />
             <textarea className={inputCls} rows={3} placeholder={t("বিবরণ / নির্দেশনা", "Description / instructions")} value={desc} onChange={(e) => setDesc(e.target.value)} />
             <select className={inputCls} value={courseId} onChange={(e) => setCourseId(e.target.value)}>
               <option value="">{t("কোর্স বেছে নিন", "Choose a course")}</option>
@@ -229,6 +230,7 @@ export default function Assignments() {
       {sel && !staff && me && (
         <Card><h2 className="font-bold mb-2">{sel.title}</h2>
           <p className="text-sm text-slate-600 mb-3">{sel.description || t("কোনো বিবরণ নেই।", "No description.")}</p>
+          {sel.subject && <p className="text-sm mb-3">{t("বিষয়", "Subject")}: <b>{sel.subject}</b></p>}
           <p className="text-sm mb-3">{t("মোট নম্বর", "Total marks")}: <b>{bnNum(sel.total_marks, lang)}</b> · {sel.due_date ? `${t("শেষ তারিখ", "Due date")}: ${sel.due_date} ${isOverdue(sel) ? `(${t("সময় শেষ", "Overdue")})` : ""}` : t("কোনো শেষ তারিখ নেই", "No due date")}</p>
           {mySub && <p className="text-sm mb-3">{t("আপনার জমা", "Your submission")}: {mySub.submitted_at} · {mySub.marks != null ? `${t("নম্বর", "Marks")} ${bnNum(mySub.marks, lang)}/${bnNum(sel.total_marks, lang)}` : t("এখনো নম্বর দেওয়া হয়নি", "Not marked yet")}{mySub.feedback ? ` · ${t("মন্তব্য", "Feedback")}: ${mySub.feedback}` : ""}</p>}
           {canResubmit ? (

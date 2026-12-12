@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X, Phone, Mail, MapPin, BookOpen, Users, Trophy, ChevronDown, ChevronLeft, ChevronRight, Video, FileText, Home as HomeIcon, ClipboardCheck, MessageSquareText, Globe, MessagesSquare, GraduationCap, Facebook, Linkedin, MessageCircle, ExternalLink } from "lucide-react";
-import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, formatDhakaTime, fetchPublicStats, fetchPublicQuizzes, type DB, type PublicStats } from "../lib/store";
+import { getDB, loadFromSupabase, nextScheduledQuiz, quizStatus, formatDhakaTime, fetchPublicStats, fetchPublicQuizzes, fetchPublicNotices, type DB, type PublicStats } from "../lib/store";
 import { srcSetFor } from "../lib/responsiveImages";
 import { ResponsivePicture } from "../components/ResponsivePicture";
-import type { Course, Quiz } from "../lib/demo";
+import type { Course, Quiz, Notice } from "../lib/demo";
 import { bnNum } from "../lib/demo";
 import { loadCMSContents, loadTestimonialsWithStatus, type WebsiteContent, type Testimonial } from "../lib/cms";
 
@@ -146,10 +146,15 @@ export default function Home() {
   // (date = today, no window) always renders as "live" — on 2026-12-11 the
   // homepage showed that demo quiz as চলমান.
   const [liveQuizzes, setLiveQuizzes] = useState<Quiz[] | null>(null);
+  // Published notices for the homepage (null = still loading). Read
+  // directly from Supabase like the quizzes — db.notices is staff-only
+  // and never loads on the logged-out homepage.
+  const [publicNotices, setPublicNotices] = useState<Notice[] | null>(null);
   useEffect(() => {
     loadFromSupabase().then((d) => { if (d) setDb({ ...d }); setDbLoaded(true); });
     fetchPublicStats().then((s) => { if (s) { setPublicStats(s); setStatsState("ready"); } else setStatsState("error"); });
     fetchPublicQuizzes().then((qs) => setLiveQuizzes(qs ?? []));
+    fetchPublicNotices().then((ns) => setPublicNotices(ns ?? []));
   }, []);
   const liveCourses = db.courses.filter((c) => c.is_published !== false);
   // Next scheduled Contest Quiz (not daily — 1–2 times a week on specific
@@ -425,6 +430,33 @@ export default function Home() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* নোটিশ — only when the Settings toggle is on and published notices exist */}
+      {settings.show_notices !== false && publicNotices && publicNotices.length > 0 && (
+        <section className="py-14 bg-white">
+          <div className="max-w-6xl mx-auto px-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-2xl md:text-3xl font-bold text-navy">{t("নোটিশ", "Notices")}</h2>
+              <a href="/notices" className="text-sm font-semibold text-royal hover:underline">{t("সব নোটিশ", "All notices")} →</a>
+            </div>
+            <div className="mt-6 space-y-3">
+              {publicNotices.map((n) => (
+                <div key={n.id} className="rounded-2xl border border-slate-100 bg-mist px-5 py-4 flex flex-wrap items-start gap-x-4 gap-y-1">
+                  <div className="flex-1 min-w-[220px]">
+                    <p className="font-bold text-navy">{n.title}</p>
+                    <p className="text-sm text-slate-600 leading-relaxed mt-1 line-clamp-2">{n.body}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {n.pinned && <span className="text-xs bg-amber-400 text-navy font-semibold px-2.5 py-1 rounded-full">{t("গুরুত্বপূর্ণ", "Pinned")}</span>}
+                    <span className="text-xs text-slate-500">{n.date}</span>
+                    {n.attachment_url && <a href={n.attachment_url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-royal hover:underline">{t("ফলাফল শীট", "Result sheet")}</a>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       )}
 
       {/* পরবর্তী কন্টেস্ট কুইজ — scheduled 1–2 times a week, not daily */}

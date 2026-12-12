@@ -246,6 +246,9 @@ export default function Admissions() {
                 {a.guardian_name || a.guardian_mobile ? (
                   <p className="text-sm text-slate-500">{t("অভিভাবক:", "Guardian:")} {a.guardian_name || "—"}{a.guardian_relation ? ` (${a.guardian_relation})` : ""}{a.guardian_mobile ? ` · ${a.guardian_mobile}` : ""}</p>
                 ) : null}
+                {a.father_name || a.mother_name || a.date_of_birth ? (
+                  <p className="text-sm text-slate-500">{a.father_name ? `${t("বাবা:", "Father:")} ${a.father_name}` : ""}{a.mother_name ? ` · ${t("মা:", "Mother:")} ${a.mother_name}` : ""}{a.date_of_birth ? ` · ${t("জন্মতারিখ:", "Date of birth:")} ${a.date_of_birth}` : ""}</p>
+                ) : null}
                 <p className="text-sm text-slate-500">
                   {t("আবেদনের তারিখ", "Applied")}: {a.created_at} · {t("কোর্স", "Course")}: {courseName(a.course_id)}
                   {a.course_id ? <span> · {t("মোট ফি", "Total fee")}: {bdt(cf + af, lang)}{af > 0 ? ` (${t("কোর্স", "Course")} ${bdt(cf, lang)} + ${t("ভর্তি", "Admission")} ${bdt(af, lang)})` : ""}</span> : null}
@@ -278,7 +281,7 @@ export default function Admissions() {
           );
         }) : <Empty text={t("কোনো আবেদন নেই।", "No applications.")} />}
       </Card>
-      <p className="text-xs text-slate-500">{t("অনুমোদন করলে শিক্ষার্থীর রেকর্ড তৈরি হয় (Supabase-এ approve_admission ফাংশন, না থাকলে ডেমো মোডে স্থানীয়ভাবে) এবং বেছে নেওয়া ব্যাচে ভর্তি হয়।", "Approving creates the student record (approve_admission in Supabase, or locally in demo mode) and enrols them in the chosen batch.")}</p>
+      <p className="text-xs text-slate-500">{t("অনুমোদন করলে শিক্ষার্থীর রেকর্ড তৈরি হয় এবং বেছে নেওয়া ব্যাচে ভর্তি হয়।", "Approving creates the student record and enrols them in the chosen batch.")}</p>
     </div>
   );
 }
