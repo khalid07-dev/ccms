@@ -133,6 +133,14 @@ export default function Dashboard() {
   // NEXT scheduled quiz (live first, then the nearest upcoming one).
   const nextQuiz = nextScheduledQuiz(db);
   const top = leaderboard(db, "", "").slice(0, 5);
+  // Merit rank: same competition ranking as Quiz Results — equal totals
+  // share a rank (the old code showed plain position i+1, so a tied
+  // student showed #4 while Results showed #3).
+  const topRanks = new Map<string, number>();
+  {
+    let rank = 0;
+    top.forEach((r, i) => { if (i === 0 || r.score !== top[i - 1].score || r.correct !== top[i - 1].correct) rank = i + 1; topRanks.set(r.student_id, rank); });
+  }
 
   // ---- Student self-scoping (RBAC) -----------------------------------------
   // A student-only user sees ONLY their own numbers — never global totals.
@@ -486,7 +494,7 @@ export default function Dashboard() {
         <Reveal delay={0.1}><Card>
           <h2 className="font-bold text-navy mb-3 flex items-center gap-2"><Trophy size={18} className="text-amber-500" /> {t("সেরা ৫", "Top 5")}</h2>
           {top.length ? top.map((r, i) => (
-            <div key={r.student_id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>#{bnNum(i + 1, lang)} {r.name}</span><b>{bnNum(r.score, lang)} / {bnNum(r.total, lang)}</b></div>
+            <div key={r.student_id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>#{bnNum(topRanks.get(r.student_id) ?? i + 1, lang)} {r.name}</span><b>{bnNum(r.score, lang)} / {bnNum(r.total, lang)}</b></div>
           )) : <p className="text-sm text-slate-500">{t("এখনো কেউ পরীক্ষা দেয়নি।", "No attempts yet.")}</p>}
           <Link to="/quiz/leaderboard" className="text-royal text-sm font-medium">{t("পূর্ণ লিডারবোর্ড দেখুন →", "Full leaderboard →")}</Link>
         </Card></Reveal>
