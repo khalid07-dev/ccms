@@ -16,6 +16,7 @@ export default function QuestionBank() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
+  const [subjectFocus, setSubjectFocus] = useState(false);
   const [msg, setMsg] = useState("");
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
@@ -33,9 +34,18 @@ export default function QuestionBank() {
     (db.questionBank || []).forEach((b) => { const s = (b.subject || "সাধারণ").trim(); counts.set(s, (counts.get(s) || 0) + 1); });
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "bn"));
   })();
+  // The chosen subject may stop existing (its last question was deleted);
+  // fall back to "all subjects" instead of showing a stale filter.
+  const activeSubject = subjects.some(([s]) => s === subjectFilter) ? subjectFilter : "";
   const items = (db.questionBank || []).filter((b) =>
-    (!subjectFilter || (b.subject || "সাধারণ").trim() === subjectFilter) &&
+    (!activeSubject || (b.subject || "সাধারণ").trim() === activeSubject) &&
     (!filter.trim() || b.question_text.toLowerCase().includes(filter.toLowerCase()) || (b.subject || "").toLowerCase().includes(filter.toLowerCase()) || (b.category || "").toLowerCase().includes(filter.toLowerCase())));
+  // Suggestions for the subject field: existing subjects, narrowed by
+  // what is typed (all of them while the field is empty). A native
+  // <datalist> was tried first, but its popup is browser UI — invisible
+  // in screenshots and unreliable on phones — so this is a real dropdown.
+  const subjectMatches = subjects.filter(([s]) =>
+    s !== form.subject.trim() && (!form.subject.trim() || s.toLowerCase().includes(form.subject.trim().toLowerCase())));
   const setOpt = (oi: number, v: string) => setForm((f) => ({ ...f, options: f.options.map((o, k) => (k === oi ? v : o)) }));
 
   async function submit(e: FormEvent) {
@@ -71,10 +81,16 @@ export default function QuestionBank() {
       <Card><form onSubmit={submit} className="space-y-3">
         <h2 className="font-bold">{editingId ? t("প্রশ্ন সম্পাদনা", "Edit question") : t("নতুন প্রশ্ন যোগ করুন", "Add a new question")}</h2>
         <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <input className={inputCls} list="bank-subjects" placeholder={t("বিষয়", "Subject")} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
-            <datalist id="bank-subjects">{subjects.map(([s]) => <option key={s} value={s} />)}</datalist>
-            <p className="text-xs text-slate-500 mt-1">{t("টাইপ করলে আগের বিষয়গুলো দেখাবে — একই বিষয় একই বানানে লিখলে ব্যাংক বিষয়ভিত্তিক সাজানো থাকবে।", "Typing shows earlier subjects — using the same spelling keeps the bank organised by subject.")}</p>
+          <div className="relative">
+            <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} onFocus={() => setSubjectFocus(true)} onBlur={() => setTimeout(() => setSubjectFocus(false), 150)} />
+            {subjectFocus && subjectMatches.length > 0 && (
+              <div className="absolute z-10 mt-1 w-full bg-white border rounded-lg shadow-lg overflow-hidden">
+                {subjectMatches.map(([s, n]) => (
+                  <button key={s} type="button" className="block w-full text-left px-3 py-2 text-sm hover:bg-slate-50" onMouseDown={(e) => { e.preventDefault(); setForm((f) => ({ ...f, subject: s })); }}>{s} <span className="text-slate-400">({bnNum(n, lang)})</span></button>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-slate-500 mt-1">{t("বিষয়ের ঘরে ক্লিক করলে আগের বিষয়গুলো দেখাবে — একই বিষয় একই বানানে লিখলে ব্যাংক বিষয়ভিত্তিক সাজানো থাকবে।", "Clicking the subject field shows earlier subjects — using the same spelling keeps the bank organised by subject.")}</p>
           </div>
           <input className={inputCls} placeholder={t("ক্যাটাগরি (যেমন: general/weekly/model)", "Category (e.g. general/weekly/model)")} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
         </div>
@@ -99,12 +115,12 @@ export default function QuestionBank() {
 
       <Card>
         <div className="space-y-2">
-          <select className={inputCls} value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)} aria-label={t("বিষয় দিয়ে ফিল্টার", "Filter by subject")}>
+          <select className={inputCls} value={activeSubject} onChange={(e) => setSubjectFilter(e.target.value)} aria-label={t("বিষয় দিয়ে ফিল্টার", "Filter by subject")}>
             <option value="">{t("সব বিষয়", "All subjects")}</option>
             {subjects.map(([s, n]) => <option key={s} value={s}>{s} ({bnNum(n, lang)})</option>)}
           </select>
           <input className={inputCls} placeholder={t("খুঁজুন (বিষয়/ক্যাটাগরি/প্রশ্ন)", "Search (subject/category/question)")} value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <p className="text-xs text-slate-500">{subjectFilter ? <>{t("বিষয়:", "Subject:")} <b>{subjectFilter}</b> — </> : null}{bnNum(items.length, lang)} {t("টি প্রশ্ন দেখানো হচ্ছে", "questions shown")}</p>
+          <p className="text-xs text-slate-500">{activeSubject ? <>{t("বিষয়:", "Subject:")} <b>{activeSubject}</b> — </> : null}{bnNum(items.length, lang)} {t("টি প্রশ্ন দেখানো হচ্ছে", "questions shown")}</p>
         </div>
         <div className="mt-3 space-y-2">
           {items.length ? items.map((b) => (
