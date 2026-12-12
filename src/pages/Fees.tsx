@@ -109,7 +109,7 @@ export default function Fees() {
             const last = db.payments.filter((p) => p.student_id === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
             return <tr key={s.id} className="border-b last:border-0 hover:bg-slate-50 cursor-pointer" onClick={() => setLedgerId(s.id)}>
               <td className="py-2">{s.full_name}<br /><span className="text-slate-400 text-xs">{displayStudentId(s)}</span></td>
-              <td className="py-2">{l.course ? (lang === "bn" ? l.course.title_bn : l.course.title_en) : "—"}<br /><span className="text-slate-400 text-xs">{l.batch?.code ?? ""}</span></td>
+              <td className="py-2">{l.course ? (lang === "bn" ? l.course.title_bn : l.course.title_en) : "—"}<br /><span className="text-slate-400 text-xs">{l.batch ? (l.batch.name ? `${l.batch.name}${l.batch.code ? ` (${l.batch.code})` : ""}` : (l.batch.code ?? "")) : ""}</span></td>
               <td className="py-2 text-right">{bdt(l.totalFee, lang)}</td>
               <td className="py-2 text-right">{bdt(l.admissionFee, lang)}</td>
               <td className="py-2 text-right">{bdt(l.paid, lang)}</td>

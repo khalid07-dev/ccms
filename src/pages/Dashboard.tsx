@@ -204,9 +204,9 @@ export default function Dashboard() {
     // batch, so use them first and fall back to the local list.
     const batchLabel = (courseId: string, batchId: string): string | undefined => {
       const rpc = selfReady ? myData!.enrollments.find((e) => e.batch_id === batchId && e.course_id === courseId) : undefined;
-      if (rpc) return [rpc.batch_code, rpc.batch_name].filter(Boolean).join(" · ") || undefined;
+      if (rpc) return rpc.batch_name ? (rpc.batch_code ? `${rpc.batch_name} (${rpc.batch_code})` : rpc.batch_name) : (rpc.batch_code || undefined);
       const b = db.batches.find((x) => x.id === batchId && x.course_id === courseId);
-      return b ? [b.code, b.name].filter(Boolean).join(" · ") : undefined;
+      return b ? (b.name ? (b.code ? `${b.name} (${b.code})` : b.name) : (b.code || undefined)) : undefined;
     };
     return { student: s, batchIds, courseIds, paid, due, attPct, attempts, upcomingRoutines, myCourses, batchLabel, selfState, academicState };
   })();

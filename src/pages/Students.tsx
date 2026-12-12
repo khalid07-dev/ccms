@@ -535,7 +535,7 @@ export default function Students() {
                   <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="font-semibold text-navy hover:text-royal">{s.full_name}</Link>{displayStudentId(s) !== s.student_id ? <span className="block text-xs text-slate-400">{s.student_id}</span> : null}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{s.mobile}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{course ? (lang === "bn" ? course.title_bn : course.title_en) : "—"}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">{batch?.name || "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{batch?.name || "—"}{batch?.code ? ` (${batch.code})` : ""}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{s.admission_year ? bnNum(s.admission_year, lang) : "—"}</td>
                   <td className="px-4 py-3 whitespace-nowrap"><Badge tone={s.status === "active" ? "green" : "slate"}>{s.status}</Badge></td>
                   <td className="px-4 py-3 whitespace-nowrap"><Link to={`/students/${s.id}`} className="text-royal">{t("বিস্তারিত", "Details")} →</Link></td>
