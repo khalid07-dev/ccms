@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Link, Outlet, Navigate } from "react-router-dom";
-import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award, Search as SearchIcon, ScrollText, PenLine } from "lucide-react";
+import { LayoutDashboard, UserPlus, Users, BookOpen, CalendarDays, ClipboardCheck, FileText, Wallet, Library, Megaphone, BarChart3, Settings, LogOut, Trophy, ClipboardList, ShieldCheck, KeyRound, LayoutTemplate, Landmark, ListChecks, Award, Search as SearchIcon, ScrollText, PenLine, Bell } from "lucide-react";
 import { useAuth, type Role } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getLiveError, onLiveError } from "../lib/liveStatus";
@@ -15,6 +15,7 @@ const links: { to: string; bn: string; en: string; icon: any; staff?: boolean; s
   { to: "/attendance", bn: "উপস্থিতি", en: "Attendance", icon: ClipboardCheck },
   { to: "/exams", bn: "অফলাইন পরীক্ষা", en: "Offline Exams", icon: FileText },
   { to: "/fees", bn: "ফি ও পেমেন্ট", en: "Fees & Payments", icon: Wallet },
+  { to: "/fees/reminders", bn: "বকেয়া রিমাইন্ডার", en: "Due Reminders", icon: Bell, staff: true },
   { to: "/finance", bn: "অ্যাকাউন্টস", en: "Accounts", icon: Landmark, staff: true },
   { to: "/quiz", bn: "কন্টেস্ট কুইজ", en: "Contest Quiz", icon: Trophy },
   { to: "/quiz/question-bank", bn: "প্রশ্ন ব্যাংক", en: "Question Bank", icon: ListChecks, staff: true },

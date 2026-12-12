@@ -20,5 +20,14 @@ body { @apply font-sans text-slate-800 bg-white; }
    quiz questions) render in the serif display font. */
 h1, h2, h3 { font-family: var(--font-display); }
 ::selection { background: #1d4ed8; color: #fff; }
+/* Printing: only the .print-area document prints — the sidebar, nav and
+   on-screen buttons stay off the paper. The .no-print toolbar is hidden
+   outright. */
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0; width: 100%; }
+  .no-print { display: none !important; }
+}
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }

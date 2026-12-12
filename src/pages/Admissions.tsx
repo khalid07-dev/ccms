@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, approveAdmissionRPC, mutate, uid, generateTempPassword, setStudentPassword, type DB } from "../lib/store";
+import { courseFee } from "../lib/finance";
+import { bdt } from "../lib/demo";
 import { supabase, isConfigured } from "../lib/supabase";
 import { Card, Badge, Empty, btnPrimary, btnGhost, inputCls } from "../components/ui";
-import { Navigate } from "react-router-dom";
+import { Navigate, Link } from "react-router-dom";
 import { isAdminRole } from "../components/Layout";
 
 // Phase D: batch assignment on approval, Supabase-first reject, search +
@@ -36,6 +38,7 @@ export default function Admissions() {
   const [courseFilter, setCourseFilter] = useState("all");
   const [assignBatch, setAssignBatch] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState("");
+  const [approvedStudentId, setApprovedStudentId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   // Shown ONCE right after an approval: the new student's roll number +
@@ -88,7 +91,7 @@ export default function Admissions() {
       setNote(t("অনুমোদনের আগে একটি ব্যাচ বেছে নিন।", "Choose a batch before approving."));
       return;
     }
-    setBusyId(a.id); setNote(""); setConfirm(""); setLoginInfo(null); setCopied(false);
+    setBusyId(a.id); setNote(""); setConfirm(""); setLoginInfo(null); setCopied(false); setApprovedStudentId(null);
     const ok = await approveAdmissionRPC(a.id);
     if (!ok) {
       setNote(t("অনুমোদন করা যায়নি — আবেদনটি আর অপেক্ষমাণ নেই বা সংযোগে সমস্যা হয়েছে।", "Could not approve — the application is no longer pending or the connection failed."));
@@ -157,6 +160,7 @@ export default function Admissions() {
       // do not print a confirm with a blank student ID.
       setNote(t("ভর্তি অনুমোদিত হয়েছে, কিন্তু নতুন শিক্ষার্থীর তথ্য পাওয়া যায়নি — পাতাটি রিফ্রেশ করে শিক্ষার্থী তালিকায় দেখুন।", "Approved, but the new student record could not be found — refresh the page and check the student list."));
     } else {
+      setApprovedStudentId(newStudent.id);
       setConfirm(
         t(
           `অনুমোদিত হয়েছে ✓ ${a.student_name} — নতুন শিক্ষার্থী আইডি: ${newStudent.student_id}${batch && !batchErr ? ` · ব্যাচ: ${batch.name} (${batch.code})` : ""}`,
@@ -186,7 +190,17 @@ export default function Admissions() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-navy">{t("ভর্তি তালিকা", "Admissions")}</h1>
-      {confirm && <p className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2">{confirm}</p>}
+      {confirm && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2">
+          <p className="text-sm">{confirm}</p>
+          {approvedStudentId && (
+            <p className="text-sm mt-2">
+              <Link to={`/fees?student=${approvedStudentId}`} className="inline-block bg-emerald-700 text-white px-4 py-1.5 rounded-lg font-semibold">{t("ফি জমা করুন →", "Record first payment →")}</Link>
+              <span className="ml-2 text-emerald-800">{t("ভর্তির ফি এখুনি জমা নিন — রসিদ সঙ্গে সঙ্গে প্রিন্ট করা যাবে।", "Take the admission fee now — the receipt can be printed right away.")}</span>
+            </p>
+          )}
+        </div>
+      )}
       {loginInfo && (
         <div className="bg-sky-50 border border-sky-300 rounded-xl px-4 py-3">
           <p className="font-bold text-navy">{t("এই শিক্ষার্থীর লগইন তথ্য — একবারই দেখানো হচ্ছে", "This student's login details — shown only once")}</p>
@@ -226,8 +240,12 @@ export default function Admissions() {
               <div className="min-w-0">
                 <p className="font-semibold">{a.student_name} <span className="text-slate-400 font-normal">· {a.application_no}</span></p>
                 <p className="text-sm text-slate-500">{a.mobile}{a.email ? ` · ${a.email}` : ""} · {a.class_level ?? "—"} · {a.course_mode ?? "—"}</p>
+                {a.guardian_name || a.guardian_mobile ? (
+                  <p className="text-sm text-slate-500">{t("অভিভাবক:", "Guardian:")} {a.guardian_name || "—"}{a.guardian_relation ? ` (${a.guardian_relation})` : ""}{a.guardian_mobile ? ` · ${a.guardian_mobile}` : ""}</p>
+                ) : null}
                 <p className="text-sm text-slate-500">
                   {t("আবেদনের তারিখ", "Applied")}: {a.created_at} · {t("কোর্স", "Course")}: {courseName(a.course_id)}
+                  {a.course_id ? <span> · {t("কোর্স ফি", "Course fee")}: {bdt(courseFee(db, a.course_id), lang)}</span> : null}
                   {assigned && <span> · {t("ব্যাচ", "Batch")}: {assigned.name} ({assigned.code})</span>}
                   {student && <span> · {t("শিক্ষার্থী আইডি", "Student ID")}: {student.student_id}</span>}
                 </p>

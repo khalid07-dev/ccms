@@ -36,6 +36,9 @@ const CMS = lazy(() => import("./pages/CMS"));
 const Finance = lazy(() => import("./pages/Finance"));
 const QuestionBank = lazy(() => import("./pages/QuestionBank"));
 const QuizResults = lazy(() => import("./pages/QuizResults"));
+const Reminders = lazy(() => import("./pages/Reminders"));
+const PrintAdmission = lazy(() => import("./pages/PrintAdmission"));
+const PrintReceipt = lazy(() => import("./pages/PrintReceipt"));
 
 function PageLoading() {
   return <div className="min-h-screen grid place-items-center text-slate-500">লোড হচ্ছে…</div>;
@@ -78,6 +81,9 @@ export default function App() {
                 <Route path="/attendance" element={<Attendance />} />
                 <Route path="/exams" element={<Exams />} />
                 <Route path="/fees" element={<Fees />} />
+                <Route path="/fees/reminders" element={<StaffOnly><Reminders /></StaffOnly>} />
+                <Route path="/print/admission/:id" element={<StaffOnly><PrintAdmission /></StaffOnly>} />
+                <Route path="/print/receipt/:id" element={<StaffOnly><PrintReceipt /></StaffOnly>} />
                 <Route path="/quiz" element={<QuizList />} />
                 <Route path="/quiz/new" element={<StaffOnly><QuizCreate /></StaffOnly>} />
                 <Route path="/quiz/question-bank" element={<StaffOnly><QuestionBank /></StaffOnly>} />

@@ -318,6 +318,11 @@ export default function Students() {
             {s.admission_year ? <Badge tone="blue">{t("ভর্তি বছর", "Admission year")}: {bnNum(s.admission_year, lang)}</Badge> : null}
             {yearName ? <Badge tone="blue">{t("শিক্ষাবর্ষ", "Academic year")}: {yearName}</Badge> : null}
           </div>
+          {!studentOnly && (
+            <div className="mt-4 flex gap-2 flex-wrap">
+              <a href={`/print/admission/${s.id}`} target="_blank" rel="noreferrer" className="bg-navy text-white px-4 py-2 rounded-lg text-sm font-semibold">🖨 {t("ভর্তি ফরম প্রিন্ট", "Print admission form")}</a>
+            </div>
+          )}
         </Card>
         <div className="grid md:grid-cols-2 gap-4">
           <Card>
@@ -330,6 +335,12 @@ export default function Students() {
                 {admission.course_mode ? <p>{t("মাধ্যম:", "Mode:")} {admission.course_mode}</p> : null}
               </div>
             ) : <p className="text-sm text-slate-500 mt-2">{t("কোনো ভর্তি আবেদন পাওয়া যায়নি।", "No admission application found.")}</p>}
+            {s.guardian_name || s.guardian_mobile ? (
+              <>
+                <h3 className="font-bold mt-5">{t("অভিভাবক", "Guardian")}</h3>
+                <p className="text-sm mt-2">{s.guardian_name}{s.guardian_relation ? ` (${s.guardian_relation})` : ""}{s.guardian_mobile ? ` · ${s.guardian_mobile}` : ""}</p>
+              </>
+            ) : null}
             <h3 className="font-bold mt-5">{t("কোর্স ও ব্যাচ", "Course & batch")}</h3>
             {selfState === "loading" ? (
               <p className="text-sm text-slate-500 mt-2">{t("কোর্সের তথ্য লোড হচ্ছে…", "Loading course info…")}</p>
@@ -361,7 +372,7 @@ export default function Students() {
             ) : (
               <>
                 <p className="mt-2 text-sm">{t("মোট ফি:", "Total fee:")} <b>{bdt(feeDue, lang)}</b> · {t("মোট পরিশোধ:", "Total paid:")} <b>{bdt(paid, lang)}</b> · {t("বাকি:", "Due:")} <b className={feeDue - paid > 0 ? "text-red-600" : "text-emerald-700"}>{bdt(Math.max(0, feeDue - paid), lang)}</b></p>
-                {myPayments.length ? myPayments.map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}</p>) : <p className="text-sm text-slate-500 mt-2">{t("কোনো পেমেন্ট নেই।", "No payments yet.")}</p>}
+                {myPayments.length ? myPayments.map((p) => <p key={p.id} className="text-sm text-slate-500">{p.date} — {bdt(p.amount, lang)} ({p.method}) · {p.receipt_no}{!studentOnly && <a href={`/print/receipt/${p.id}`} target="_blank" rel="noreferrer" className="text-royal text-xs ml-1">🖨 {t("রসিদ", "Receipt")}</a>}</p>) : <p className="text-sm text-slate-500 mt-2">{t("কোনো পেমেন্ট নেই।", "No payments yet.")}</p>}
               </>
             )}
           </Card>

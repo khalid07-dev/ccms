@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, mutate, uid, findStudentByIdentity, logActivity, displayStudentId, type DB } from "../lib/store";
@@ -28,7 +28,14 @@ export default function Fees() {
   const [ledgerId, setLedgerId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [searchParams] = useSearchParams();
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
+  // From the admissions approval ("ফি জমা করুন"): preselect that student.
+  useEffect(() => {
+    const sid = searchParams.get("student");
+    if (sid) setStudentId(sid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session && !student) return <Navigate to="/login" replace />;
   const staff = roles.some((r) => ["super_admin", "admin", "accountant"].includes(r));
@@ -127,7 +134,7 @@ export default function Fees() {
         {ledger.payments.length ? ledger.payments.map((p) => (
           <div key={p.id} className="flex justify-between py-2 border-b last:border-0 text-sm">
             <span>{p.date} · {p.receipt_no}{p.transaction_id ? ` · ${p.transaction_id}` : ""}{p.installment_no && p.total_installments ? ` · ${t("কিস্তি", "Installment")} ${bnNum(p.installment_no, lang)}/${bnNum(p.total_installments, lang)}` : ""}{p.note ? ` · ${p.note}` : ""}</span>
-            <span><b>{bdt(p.amount, lang)}</b> · {p.method}</span>
+            <span><b>{bdt(p.amount, lang)}</b> · {p.method} <a href={`/print/receipt/${p.id}`} target="_blank" rel="noreferrer" className="text-royal text-xs">🖨 {t("রসিদ", "Receipt")}</a></span>
           </div>
         )) : <Empty text={t("কোনো পেমেন্ট নেই।", "No payments.")} />}
       </Card>}
@@ -155,7 +162,7 @@ export default function Fees() {
               {msg && <p className="text-sm text-red-600">{msg}</p>}
               <button className={btnPrimary} disabled={saving}>{saving ? t("সংরক্ষণ হচ্ছে...", "Saving...") : t("রেকর্ড করুন", "Record")}</button>
             </form></Card>}
-          <Card><h2 className="font-bold mb-3">{t("বাকি পেমেন্ট", "Due payments")}</h2>
+          <Card><div className="flex justify-between items-center mb-3"><h2 className="font-bold">{t("বাকি পেমেন্ট", "Due payments")}</h2><Link to="/fees/reminders" className="text-royal text-sm font-medium">🔔 {t("রিমাইন্ডার পাঠান →", "Send reminders →")}</Link></div>
             {dues.length ? dues.map((d) => <div key={d.student.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>{d.student.full_name} <span className="text-slate-400">({displayStudentId(d.student)})</span> <Badge tone={STATUS_TONE[d.status]}>{d.status}</Badge></span><b className="text-red-600">{bdt(d.remaining, lang)}</b></div>) : <Empty text={t("কারো বাকি নেই।", "Nobody owes anything.")} />}
           </Card>
         </div>
@@ -174,7 +181,7 @@ export default function Fees() {
               {receipt.installment_no && receipt.total_installments && <p>{t("কিস্তি:", "Installment:")} {bnNum(receipt.installment_no, lang)}/{bnNum(receipt.total_installments, lang)}</p>}
               {receipt.note && <p>{t("মন্তব্য:", "Note:")} {receipt.note}</p>}
             </div>
-            <button className="mt-4 border px-3 py-1.5 rounded-lg text-sm" onClick={() => window.print()}>{t("প্রিন্ট করুন", "Print")}</button>
+            <button className="mt-4 border px-3 py-1.5 rounded-lg text-sm" onClick={() => window.open(`/print/receipt/${receipt.id}`, "_blank")}>{t("প্রিন্ট করুন", "Print")}</button>
           </Card>}
           <Card><h2 className="font-bold mb-3">{t("সাম্প্রতিক পেমেন্ট", "Recent payments")}</h2>
             {visiblePayments.slice(0, 8).map((p) => <div key={p.id} className="flex justify-between py-2 border-b last:border-0 text-sm"><span>{db.students.find((s) => s.id === p.student_id)?.full_name || p.student_id} · {p.receipt_no}{p.transaction_id ? ` · ${p.transaction_id}` : ""}</span><b>{bdt(p.amount, lang)}</b></div>)}

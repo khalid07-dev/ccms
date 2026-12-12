@@ -3,7 +3,7 @@
 // any failure so callers can use the demo fallback). No payment gateway:
 // all payments/expenses are manual records of money received/spent by hand.
 import { supabase, isConfigured } from "./supabase";
-import type { DB, Expense, Payment, Student } from "./demo";
+import type { DB, Expense, FeeReminder, Payment, Student } from "./demo";
 
 export type PaymentStatus = "paid" | "partial" | "unpaid" | "overdue";
 export type PayMethod = "cash" | "bKash" | "Nagad" | "bank";
@@ -263,4 +263,55 @@ export async function deletePaymentFromSupabase(id: string): Promise<boolean> {
     const { error } = await supabase.from("payments").delete().eq("id", id);
     return !error;
   } catch { return false; }
+}
+
+// ---- Due-fee reminders -----------------------------------------------------
+// Bangladeshi mobile 01XXXXXXXXX -> wa.me international format 8801XXXXXXXXX.
+export function toWaNumber(mobile: string): string | null {
+  const d = (mobile || "").replace(/\D/g, "");
+  if (/^01[3-9][0-9]{8}$/.test(d)) return "880" + d.slice(1);
+  if (/^8801[3-9][0-9]{8}$/.test(d)) return d;
+  return null;
+}
+
+// The reminder text sent to the guardian (Bengali). Amounts use plain
+// digits so they survive SMS/WhatsApp on any phone.
+export function reminderMessage(studentName: string, courseName: string, due: number): string {
+  return `আসসালামু আলাইকুম, কনটেস্ট কোচিং থেকে জানানো যাচ্ছে যে আপনার সন্তান ${studentName}${courseName ? ` (${courseName})` : ""}-এর কোর্স ফি বাবদ ৳${due.toLocaleString("en-US")} বাকি আছে। অনুগ্রহ করে শীঘ্রই পরিশোধ করুন। যোগাযোগ: 01717138281, 01723237904 — কনটেস্ট কোচিং, বিনোদপুর বাজার, রাজশাহী।`;
+}
+
+export function whatsappLink(mobile: string, message: string): string | null {
+  const wa = toWaNumber(mobile);
+  return wa ? `https://wa.me/${wa}?text=${encodeURIComponent(message)}` : null;
+}
+
+export function smsLink(mobile: string, message: string): string | null {
+  const d = (mobile || "").replace(/\D/g, "");
+  const num = /^01[3-9][0-9]{8}$/.test(d) ? "+880" + d.slice(1) : /^8801[3-9][0-9]{8}$/.test(d) ? "+" + d : null;
+  return num ? `sms:${num}?body=${encodeURIComponent(message)}` : null;
+}
+
+// Reminder log (fee_reminders table, staff only). Best-effort: returns the
+// new row id, or null in demo mode / on failure — the caller still opens
+// the message link, since the reminder itself was sent from here.
+export async function fetchFeeReminders(): Promise<FeeReminder[]> {
+  if (!isConfigured || !supabase) return [];
+  try {
+    const { data, error } = await supabase.from("fee_reminders").select("*").order("sent_at", { ascending: false }).limit(500);
+    if (error || !data) return [];
+    return data.map((r: any) => ({ id: r.id, student_id: r.student_id, channel: r.channel, message: r.message, due_amount: Number(r.due_amount || 0), sent_at: r.sent_at, sent_by: r.sent_by || undefined }));
+  } catch { return []; }
+}
+
+export async function logFeeReminder(studentId: string, channel: "whatsapp" | "sms", message: string, dueAmount: number): Promise<string | null> {
+  if (!isConfigured || !supabase) return null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const { data, error } = await supabase.from("fee_reminders").insert({
+      student_id: studentId, channel, message, due_amount: dueAmount,
+      sent_by: session?.user.id || null,
+    }).select("id").single();
+    if (error || !data) return null;
+    return data.id as string;
+  } catch { return null; }
 }
