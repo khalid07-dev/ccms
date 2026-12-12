@@ -209,9 +209,9 @@ export default function Home() {
           </div>
         </div>
       )}
-      {/* Top contact bar — sky-blue strip with email + phones in the
-          middle and WhatsApp / Facebook / LinkedIn on the right. */}
-      <div className="bg-sky-400 text-white">
+      {/* Top contact bar — navy strip (site brand colour) with email +
+          phones in the middle and WhatsApp / Facebook / LinkedIn on the right. */}
+      <div className="bg-navy text-white">
         <div className="max-w-6xl mx-auto px-4 py-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm">
           <a href="mailto:contest.coaching@gmail.com" className="flex items-center gap-2 hover:opacity-90"><Mail size={16} /> contest.coaching@gmail.com</a>
           <a href="tel:01717138281" className="flex items-center gap-2 hover:opacity-90"><Phone size={16} /> 01717138281</a>
