@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { mutate, uid } from "../lib/store";
-import { bdt, bnNum, todayISO, type Expense } from "../lib/demo";
+import { loadFromSupabase, mutate, uid } from "../lib/store";
+import { bdt, bnNum, todayISO, type Expense, type Teacher } from "../lib/demo";
 import { canPerm } from "../lib/permissions";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
@@ -23,6 +23,7 @@ export default function Expenses() {
   const { session, roles, loading, perms } = useAuth();
   const { t, lang } = useLang();
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loaded, setLoaded] = useState(false);
   // Filters
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
@@ -35,6 +36,7 @@ export default function Expenses() {
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState("cash");
   const [paidTo, setPaidTo] = useState("");
+  const [teacherId, setTeacherId] = useState("");
   const [receiptNo, setReceiptNo] = useState("");
   const [note, setNote] = useState("");
   const [voucherUrl, setVoucherUrl] = useState("");
@@ -46,6 +48,7 @@ export default function Expenses() {
 
   useEffect(() => {
     loadExpenses().then((list) => { setExpenses(list); setLoaded(true); });
+    loadFromSupabase().then((d) => d && setTeachers(d.teachers ?? []));
   }, []);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
@@ -54,6 +57,14 @@ export default function Expenses() {
   // Same money gate as Accounts: super_admin always passes, accountants keep
   // access, an admin needs can_finance. Teachers/students never see expenses.
   if (!staff || (!canPerm(perms, "can_finance", roles) && !roles.includes("accountant"))) return <Navigate to="/dashboard" replace />;
+
+  // Only currently active teachers can be paid through this page (a missing
+  // employment_status counts as active, same as the Teachers page).
+  const activeTeachers = useMemo(
+    () => teachers.filter((x) => (x.employment_status || "active") === "active"),
+    [teachers],
+  );
+  const teacherName = (id?: string) => activeTeachers.find((x) => x.id === id)?.full_name || teachers.find((x) => x.id === id)?.full_name;
 
   const filtered = useMemo(() => expenses.filter((e) => {
     if (month && !(e.date || "").startsWith(month)) return false;
@@ -86,6 +97,24 @@ export default function Expenses() {
     mutate((d) => { d.expenses = next; });
   }
 
+  // Switching away from teacher_payment clears the teacher choice; if the
+  // paid-to field still holds that teacher's auto-filled name, clear it too.
+  function onCategoryChange(v: string) {
+    if (category === "teacher_payment" && v !== "teacher_payment") {
+      const prev = activeTeachers.find((x) => x.id === teacherId);
+      if (prev && paidTo === prev.full_name) setPaidTo("");
+      setTeacherId("");
+    }
+    setCategory(v);
+  }
+
+  // Picking a teacher fills the paid-to field with their name automatically.
+  function onTeacherChange(id: string) {
+    setTeacherId(id);
+    const t = activeTeachers.find((x) => x.id === id);
+    if (t) setPaidTo(t.full_name);
+  }
+
   async function onVoucherFile(file: File | undefined) {
     if (!file) return;
     setVoucherBusy(true);
@@ -97,7 +126,7 @@ export default function Expenses() {
   }
 
   function resetForm() {
-    setTitle(""); setAmount(""); setNote(""); setPaidTo(""); setReceiptNo("");
+    setTitle(""); setAmount(""); setNote(""); setPaidTo(""); setTeacherId(""); setReceiptNo("");
     setCategory("printing"); setMethod("cash"); setDate(todayISO());
     setVoucherUrl(""); setVoucherError(""); setEditId(null);
   }
@@ -105,12 +134,14 @@ export default function Expenses() {
   async function saveExpense(e: FormEvent) {
     e.preventDefault();
     if (!title.trim() || !amount || Number(amount) <= 0) return;
+    if (category === "teacher_payment" && !teacherId) return;
     setSaving(true);
     const ex: Expense = {
       id: editId || uid(), title: title.trim(), category,
       amount: Number(amount), date, method,
       note: note.trim() || undefined, paid_to: paidTo.trim() || undefined,
       receipt_no: receiptNo.trim() || undefined,
+      teacher_id: category === "teacher_payment" ? teacherId || undefined : undefined,
       voucher_url: voucherUrl || undefined,
     };
     const sbId = await saveExpenseToSupabase(ex);
@@ -124,7 +155,7 @@ export default function Expenses() {
   function startEdit(ex: Expense) {
     setEditId(ex.id); setTitle(ex.title); setCategory(ex.category);
     setAmount(String(ex.amount)); setDate(ex.date); setMethod(ex.method);
-    setPaidTo(ex.paid_to || ""); setReceiptNo(ex.receipt_no || ""); setNote(ex.note || "");
+    setPaidTo(ex.paid_to || ""); setTeacherId(ex.teacher_id || ""); setReceiptNo(ex.receipt_no || ""); setNote(ex.note || "");
     setVoucherUrl(ex.voucher_url || ""); setVoucherError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -137,8 +168,8 @@ export default function Expenses() {
 
   function exportCSV() {
     const esc = (v: string | number) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-    const header = ["Date", "Title", "Category", "Paid To", "Method", "Amount (BDT)", "Note", "Voucher"];
-    const rows = filtered.map((ex) => [ex.date, ex.title, expenseCategoryLabel(ex.category, "en"), ex.paid_to || "", ex.method, ex.amount, ex.note || "", ex.voucher_url || ""]);
+    const header = ["Date", "Title", "Category", "Teacher", "Paid To", "Method", "Amount (BDT)", "Note", "Voucher"];
+    const rows = filtered.map((ex) => [ex.date, ex.title, expenseCategoryLabel(ex.category, "en"), teacherName(ex.teacher_id) || "", ex.paid_to || "", ex.method, ex.amount, ex.note || "", ex.voucher_url || ""]);
     const blob = new Blob(["\uFEFF" + [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -170,11 +201,21 @@ export default function Expenses() {
           <form onSubmit={saveExpense} className="space-y-3">
             <input className={inputCls} placeholder={t("খরচের বিবরণ * (যেমন: পোস্টার বানানো)", "What was spent on * (e.g. making posters)")} value={title} onChange={(e) => setTitle(e.target.value)} required />
             <div className="grid grid-cols-2 gap-3">
-              <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("ধরন", "Category")}>
+              <select className={inputCls} value={category} onChange={(e) => onCategoryChange(e.target.value)} aria-label={t("ধরন", "Category")}>
                 {EXPENSE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{lang === "bn" ? c.bn : c.en}</option>)}
               </select>
               <input className={inputCls} type="number" min="1" placeholder={t("টাকা *", "Amount *")} value={amount} onChange={(e) => setAmount(e.target.value)} required />
             </div>
+            {category === "teacher_payment" && (
+              <div>
+                <label className="text-sm font-medium">{t("কোন শিক্ষককে পেমেন্ট *", "Which teacher is being paid *")}</label>
+                <select className={inputCls + " mt-1"} value={teacherId} onChange={(e) => onTeacherChange(e.target.value)} required aria-label={t("শিক্ষকের নাম", "Teacher name")}>
+                  <option value="">{t("শিক্ষক বেছে নিন...", "Choose a teacher...")}</option>
+                  {activeTeachers.map((tch) => <option key={tch.id} value={tch.id}>{tch.full_name}{tch.subject ? ` · ${tch.subject}` : ""}</option>)}
+                </select>
+                <p className="text-xs text-slate-500 mt-1">{t("বর্তমানে সক্রিয় শিক্ষকদের তালিকা থেকে বেছে নিন — কাকে টাকাটা দেওয়া হলো সেটা সংরক্ষিত থাকবে।", "Choose from the currently active teachers — who received the payment stays on the record.")}</p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <input className={inputCls} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
               <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)} aria-label={t("মাধ্যম", "Method")}>
@@ -248,7 +289,8 @@ export default function Expenses() {
                 <p className="font-medium">{ex.title} <Badge>{expenseCategoryLabel(ex.category, lang)}</Badge></p>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {ex.date} · {lang === "bn" ? METHOD_LABELS[ex.method]?.bn ?? ex.method : METHOD_LABELS[ex.method]?.en ?? ex.method}
-                  {ex.paid_to ? ` · ${t("প্রাপক", "Paid to")}: ${ex.paid_to}` : ""}
+                  {ex.teacher_id && teacherName(ex.teacher_id) ? ` · ${t("শিক্ষক", "Teacher")}: ${teacherName(ex.teacher_id)}` : ""}
+                  {ex.paid_to && ex.paid_to !== teacherName(ex.teacher_id) ? ` · ${t("প্রাপক", "Paid to")}: ${ex.paid_to}` : ""}
                   {ex.receipt_no ? ` · ${t("ভাউচার নং", "Voucher no.")}: ${ex.receipt_no}` : ""}
                   {ex.note ? ` · ${ex.note}` : ""}
                 </p>

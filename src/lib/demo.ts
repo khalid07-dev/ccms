@@ -24,7 +24,7 @@ export interface ExamResult { id: string; exam_id: string; student_id: string; m
 export interface FeeStructure { id: string; course_id: string; amount: number; label: string; }
 export interface Payment { id: string; student_id: string; amount: number; method: "cash" | "bKash" | "Nagad" | "bank"; date: string; receipt_no: string; note?: string; transaction_id?: string; installment_no?: number; total_installments?: number; status?: "paid" | "partial" | "unpaid" | "overdue"; }
 export interface FeeReminder { id: string; student_id: string; channel: "whatsapp" | "sms"; message: string; due_amount: number; sent_at: string; sent_by?: string; }
-export interface Expense { id: string; title: string; category: string; amount: number; date: string; method: string; note?: string; receipt_no?: string; voucher_url?: string; paid_to?: string; }
+export interface Expense { id: string; title: string; category: string; amount: number; date: string; method: string; note?: string; receipt_no?: string; voucher_url?: string; paid_to?: string; teacher_id?: string; }
 export interface Material { id: string; title: string; subject: string; type: string; url?: string; created_at: string; }
 export interface Notice { id: string; title: string; body: string; date: string; pinned?: boolean; attachment_url?: string; attachment_name?: string; }
 export interface QuizQ { q: string; options: string[]; answer: number; marks: number; image_url?: string; }

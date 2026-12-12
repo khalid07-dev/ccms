@@ -211,6 +211,7 @@ export async function loadExpenses(): Promise<Expense[]> {
           amount: Number(e.amount || 0), date: (e.expense_date || "").slice(0, 10),
           method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined,
           voucher_url: e.voucher_url || undefined, paid_to: e.paid_to || undefined,
+          teacher_id: e.teacher_id || undefined,
         }));
       }
       if (!error && data) return []; // table exists but is empty — trust it
@@ -231,6 +232,7 @@ export async function saveExpenseToSupabase(expense: Expense): Promise<string | 
       amount: expense.amount, expense_date: expense.date, method: expense.method || "cash",
       note: expense.note || null, receipt_no: expense.receipt_no || null,
       voucher_url: expense.voucher_url || null, paid_to: expense.paid_to || null,
+      teacher_id: expense.teacher_id || null,
     };
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let res;
