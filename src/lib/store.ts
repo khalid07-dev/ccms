@@ -81,14 +81,19 @@ export async function loadFromSupabase(): Promise<DB | null> {
       return null;
     }
     const d = getDB();
-    if (courses.data?.length) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, lecture_sheets: c.lecture_sheets != null ? Number(c.lecture_sheets) : undefined, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
-    if (teachers.data?.length) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
-    if (students.data?.length) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", address: s.address || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "", guardian_name: s.guardian_name || "", guardian_mobile: s.guardian_mobile || "", guardian_relation: s.guardian_relation || "" }));
-    if (admissions.data?.length) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10), address: a.address || "", guardian_name: a.guardian_name || "", guardian_mobile: a.guardian_mobile || "", guardian_relation: a.guardian_relation || "" }));
-    if (batches.data?.length) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", end_date: b.end_date || "", status: b.status, capacity: b.capacity }));
-    // Phase D: attendance (003) — best-effort, only replace when rows return.
+    // A successful query REPLACES the local array even when it returns zero
+    // rows: an empty live table means "no data", not "show demo data".
+    // Demo seed data is kept ONLY when the query errors (table missing,
+    // no access, network failure), so a live table can never show demo
+    // rows as if they were real.
+    if (!courses.error && courses.data) d.courses = courses.data.map((c: any) => ({ id: c.id, slug: c.slug, title_bn: c.title_bn, title_en: c.title_en, category: c.category, description: c.description || undefined, thumbnail_url: c.thumbnail_url || undefined, duration: c.duration || undefined, fee: Number(c.fee), discounted_fee: c.discounted_fee ? Number(c.discounted_fee) : undefined, total_classes: c.total_classes, total_exams: c.total_exams, lecture_sheets: c.lecture_sheets != null ? Number(c.lecture_sheets) : undefined, mode: c.mode, is_published: c.is_published, code: c.code || undefined, banner_image_url: c.banner_image_url || undefined, admission_fee: c.admission_fee != null ? Number(c.admission_fee) : undefined, start_date: c.start_date || undefined, end_date: c.end_date || undefined, teacher_id: c.teacher_id || undefined, status: c.status || undefined, features: Array.isArray(c.features) ? c.features : undefined, syllabus: c.syllabus || undefined }));
+    if (!teachers.error && teachers.data) d.teachers = teachers.data.map((t: any) => ({ id: t.id, full_name: t.full_name, subject: t.subject || "", bio: t.bio || "", phone: t.phone || "", email: t.email || undefined, address: t.address || undefined, qualification: t.qualification || undefined, specialization: t.specialization || undefined, joining_date: t.joining_date || undefined, employment_status: t.employment_status || undefined, assigned_course_ids: Array.isArray(t.assigned_course_ids) ? t.assigned_course_ids : undefined, assigned_batch_ids: Array.isArray(t.assigned_batch_ids) ? t.assigned_batch_ids : undefined, photo_url: t.photo_url || undefined }));
+    if (!students.error && students.data) d.students = students.data.map((s: any) => ({ id: s.id, student_id: s.student_id, full_name: s.full_name, mobile: s.mobile, email: s.email || "", class_level: s.class_level || "", group_name: s.group_name || "", institution: s.institution || "", address: s.address || "", status: s.status, batch_id: s.batch_id || "", admission_id: s.admission_id || "", admission_year: s.admission_year ?? undefined, registration_no: s.registration_no || "", academic_year_id: s.academic_year_id || "", guardian_name: s.guardian_name || "", guardian_mobile: s.guardian_mobile || "", guardian_relation: s.guardian_relation || "" }));
+    if (!admissions.error && admissions.data) d.admissions = admissions.data.map((a: any) => ({ id: a.id, application_no: a.application_no, student_name: a.student_name, father_name: a.father_name || "", mobile: a.mobile, email: a.email || "", class_level: a.class_level || "", course_id: a.course_id || "", course_mode: a.course_mode, status: a.status, created_at: (a.created_at || "").slice(0, 10), address: a.address || "", guardian_name: a.guardian_name || "", guardian_mobile: a.guardian_mobile || "", guardian_relation: a.guardian_relation || "" }));
+    if (!batches.error && batches.data) d.batches = batches.data.map((b: any) => ({ id: b.id, course_id: b.course_id, code: b.code, name: b.name, teacher_id: b.teacher_id || "", start_date: b.start_date || "", end_date: b.end_date || "", status: b.status, capacity: b.capacity }));
+    // Phase D: attendance (003) — best-effort, replace on success (even 0 rows).
     const att = await supabase.from("attendance").select("*").limit(500);
-    if (!att.error && att.data?.length) d.attendance = att.data.map((a: any) => ({ id: a.id, batch_id: a.batch_id, date: (a.att_date || "").slice(0, 10), student_id: a.student_id, status: a.status }));
+    if (!att.error && att.data) d.attendance = att.data.map((a: any) => ({ id: a.id, batch_id: a.batch_id, date: (a.att_date || "").slice(0, 10), student_id: a.student_id, status: a.status }));
     // Quizzes (002) + settings, if those tables exist.
     // 016 hardening: quiz_questions no longer lets students read
     // correct_index (the old "signed-in read" policy is gone), so questions
@@ -102,7 +107,7 @@ export async function loadFromSupabase(): Promise<DB | null> {
     //     to the old embedded select so quiz taking keeps working on older
     //     databases (answers remain exposed there until 016 is run).
     const q = await supabase.from("quizzes").select("*").order("quiz_date", { ascending: false }).limit(50);
-    if (!q.error && q.data?.length) {
+    if (!q.error && q.data) {
       let staff = false;
       try {
         const { data: roleData } = await supabase.rpc("my_roles");
@@ -143,36 +148,35 @@ export async function loadFromSupabase(): Promise<DB | null> {
       supabase.from("academic_years").select("*").order("name", { ascending: false }),
       supabase.from("student_enrollments").select("*").limit(500),
     ]);
-    if (!ay.error && ay.data?.length) d.academicYears = ay.data.map((y: any) => ({ id: y.id, name: y.name, start_date: y.start_date || "", end_date: y.end_date || "", is_current: !!y.is_current }));
-    if (!en.error && en.data?.length) d.enrollments = en.data.map((e: any) => ({ id: e.id, student_id: e.student_id, batch_id: e.batch_id, course_id: e.course_id, academic_year_id: e.academic_year_id || "", enrolled_at: (e.enrolled_at || "").slice(0, 10), status: e.status || "active" }));
+    if (!ay.error && ay.data) d.academicYears = ay.data.map((y: any) => ({ id: y.id, name: y.name, start_date: y.start_date || "", end_date: y.end_date || "", is_current: !!y.is_current }));
+    if (!en.error && en.data) d.enrollments = en.data.map((e: any) => ({ id: e.id, student_id: e.student_id, batch_id: e.batch_id, course_id: e.course_id, academic_year_id: e.academic_year_id || "", enrolled_at: (e.enrolled_at || "").slice(0, 10), status: e.status || "active" }));
     // Phase C (009-012) — payments, fee structures, expenses: best-effort,
-    // only replace local arrays when the query succeeds AND returns rows.
+    // replace on success (even 0 rows); demo kept only on error.
     const [pays, feeS, exps] = await Promise.all([
       supabase.from("payments").select("*").order("paid_at", { ascending: false }).limit(500),
       supabase.from("fee_structures").select("*").limit(200),
       supabase.from("expenses").select("*").order("expense_date", { ascending: false }).limit(500),
     ]);
-    if (!pays.error && pays.data?.length) d.payments = pays.data.map((p: any) => ({ id: p.id, student_id: p.student_id, amount: Number(p.amount), method: p.method, date: (p.paid_at || "").slice(0, 10), receipt_no: p.receipt_no || "", note: p.note || undefined, transaction_id: p.transaction_id || undefined, installment_no: p.installment_no ?? undefined, total_installments: p.total_installments ?? undefined, status: p.status || undefined }));
-    if (!feeS.error && feeS.data?.length) d.fees = feeS.data.map((f: any) => ({ id: f.id, course_id: f.course_id, amount: Number(f.amount), label: f.label }));
-    if (!exps.error && exps.data?.length) (d as any).expenses = exps.data.map((e: any) => ({ id: e.id, title: e.title, category: e.category, amount: Number(e.amount), date: (e.expense_date || "").slice(0, 10), method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined }));
+    if (!pays.error && pays.data) d.payments = pays.data.map((p: any) => ({ id: p.id, student_id: p.student_id, amount: Number(p.amount), method: p.method, date: (p.paid_at || "").slice(0, 10), receipt_no: p.receipt_no || "", note: p.note || undefined, transaction_id: p.transaction_id || undefined, installment_no: p.installment_no ?? undefined, total_installments: p.total_installments ?? undefined, status: p.status || undefined }));
+    if (!feeS.error && feeS.data) d.fees = feeS.data.map((f: any) => ({ id: f.id, course_id: f.course_id, amount: Number(f.amount), label: f.label }));
+    if (!exps.error && exps.data) (d as any).expenses = exps.data.map((e: any) => ({ id: e.id, title: e.title, category: e.category, amount: Number(e.amount), date: (e.expense_date || "").slice(0, 10), method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined }));
     const s = await supabase.from("website_settings").select("*");
-    if (!s.error && s.data?.length) {
+    if (!s.error && s.data) {
       const m: any = {}; s.data.forEach((r: any) => (m[r.key] = r.value));
       if (m.hero) { d.settings.hero_bn = m.hero.bn || d.settings.hero_bn; d.settings.hero_en = m.hero.en || d.settings.hero_en; }
       if (m.contact) { d.settings.phone = m.contact.phone || d.settings.phone; d.settings.email = m.contact.email || d.settings.email; d.settings.address = m.contact.address || d.settings.address; }
     }
     // Phase B (006-008) — best-effort; skip silently if the tables/view
-    // do not exist yet (migrations not run in the live DB). Only replace a
-    // local array when the query succeeds AND returns rows, so demo seed
-    // data is never wiped by an empty/missing table.
+    // do not exist yet (migrations not run in the live DB). Replace on
+    // success (even 0 rows); demo kept only on error.
     const [tcr, tpay, ccf] = await Promise.all([
       supabase.from("teacher_class_records").select("*").order("class_date", { ascending: false }).limit(500),
       supabase.from("teacher_payments").select("*").order("paid_at", { ascending: false }).limit(500),
       supabase.from("course_custom_fields").select("*").order("sort_order", { ascending: true }).limit(500),
     ]);
-    if (!tcr.error && tcr.data?.length) d.teacherClassRecords = tcr.data.map((r: any) => ({ id: r.id, teacher_id: r.teacher_id, batch_id: r.batch_id || undefined, course_id: r.course_id || undefined, subject: r.subject || "", class_date: (r.class_date || "").slice(0, 10), duration_min: r.duration_min, rate_per_class: Number(r.rate_per_class), amount: Number(r.amount), note: r.note || undefined }));
-    if (!tpay.error && tpay.data?.length) d.teacherPayments = tpay.data.map((p: any) => ({ id: p.id, teacher_id: p.teacher_id, amount: Number(p.amount), paid_at: (p.paid_at || "").slice(0, 10), method: p.method, note: p.note || undefined, receipt_no: p.receipt_no || undefined }));
-    if (!ccf.error && ccf.data?.length) {
+    if (!tcr.error && tcr.data) d.teacherClassRecords = tcr.data.map((r: any) => ({ id: r.id, teacher_id: r.teacher_id, batch_id: r.batch_id || undefined, course_id: r.course_id || undefined, subject: r.subject || "", class_date: (r.class_date || "").slice(0, 10), duration_min: r.duration_min, rate_per_class: Number(r.rate_per_class), amount: Number(r.amount), note: r.note || undefined }));
+    if (!tpay.error && tpay.data) d.teacherPayments = tpay.data.map((p: any) => ({ id: p.id, teacher_id: p.teacher_id, amount: Number(p.amount), paid_at: (p.paid_at || "").slice(0, 10), method: p.method, note: p.note || undefined, receipt_no: p.receipt_no || undefined }));
+    if (!ccf.error && ccf.data) {
       d.courseCustomFields = ccf.data.map((f: any) => ({ id: f.id, course_id: f.course_id, field_name: f.field_name, field_type: f.field_type, field_value: f.field_value ?? "", sort_order: f.sort_order ?? 0 }));
       // Attach custom fields to their courses for convenience.
       d.courses.forEach((c) => { c.custom_fields = d.courseCustomFields.filter((f) => f.course_id === c.id); });
@@ -181,11 +185,12 @@ export async function loadFromSupabase(): Promise<DB | null> {
     // to the underlying routines table (003) with the same mapping.
     const mapRoutine = (r: any) => ({ id: r.id, course_id: r.course_id || undefined, batch_id: r.batch_id || "", teacher_id: r.teacher_id || undefined, subject: r.subject || "", day_of_week: r.day_of_week || "", start_time: (r.start_time || "").slice(0, 5), end_time: r.end_time ? (r.end_time || "").slice(0, 5) : undefined, room: r.room || undefined, class_type: r.class_type || "offline", status: r.status || "published" });
     const cr = await supabase.from("class_routines").select("*").limit(500);
-    if (!cr.error && cr.data?.length) {
+    if (!cr.error && cr.data) {
       d.classRoutines = cr.data.map(mapRoutine);
-    } else {
+    } else if (cr.error) {
+      // View missing on an older DB — fall back to the routines table.
       const rt = await supabase.from("routines").select("*").limit(500);
-      if (!rt.error && rt.data?.length) d.classRoutines = rt.data.map(mapRoutine);
+      if (!rt.error && rt.data) d.classRoutines = rt.data.map(mapRoutine);
     }
     // Overlay, don't overwrite: another effect may have replaced the cache
     // while this long load was running (e.g. the quiz-attempts fetch on
