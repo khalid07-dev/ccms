@@ -26,7 +26,7 @@ export interface Payment { id: string; student_id: string; amount: number; metho
 export interface Expense { id: string; title: string; category: string; amount: number; date: string; method: string; note?: string; receipt_no?: string; }
 export interface Material { id: string; title: string; subject: string; type: string; url?: string; created_at: string; }
 export interface Notice { id: string; title: string; body: string; date: string; pinned?: boolean; attachment_url?: string; attachment_name?: string; }
-export interface QuizQ { q: string; options: string[]; answer: number; marks: number; }
+export interface QuizQ { q: string; options: string[]; answer: number; marks: number; image_url?: string; }
 export interface Quiz { id: string; title: string; subject: string; batch_id: string; date: string; time_limit_min: number; questions: QuizQ[]; description?: string; category?: string; start_at?: string; end_at?: string; attempt_limit?: number; negative_mark?: number; pass_mark?: number; is_active?: boolean; }
 export interface QuestionBankItem { id: string; subject: string; category: string; question_text: string; options: string[]; correct_index: number; marks: number; }
 export interface QuizAttempt { id: string; quiz_id: string; student_id: string; student_name: string; batch_id: string; date: string; score: number; total: number; correct: number; total_q: number; }

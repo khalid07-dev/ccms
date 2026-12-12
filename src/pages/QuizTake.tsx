@@ -132,6 +132,7 @@ export default function QuizTake() {
       <Card>
         <p className="text-sm text-slate-500">{t("প্রশ্ন", "Question")} {bnNum(idx + 1, lang)} / {bnNum(quiz.questions.length, lang)} · {bnNum(q.marks, lang)} {t("নম্বর", "marks")}</p>
         <h2 className="text-xl font-bold mt-2">{q.q}</h2>
+        {q.image_url && <img src={q.image_url} alt="" className="mt-3 max-h-64 w-auto rounded-xl border object-contain" />}
         <div className="mt-4 space-y-2">
           {q.options.map((o, i) => (
             <button key={i} onClick={() => setAnswers((a) => ({ ...a, [idx]: i }))} className={`w-full text-left border rounded-xl px-4 py-3 transition ${answers[idx] === i ? "border-royal bg-blue-50 ring-2 ring-royal/30" : "hover:bg-slate-50"}`}>{["ক", "খ", "গ", "ঘ"][i]}. {o}</button>

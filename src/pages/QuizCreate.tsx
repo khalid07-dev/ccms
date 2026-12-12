@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useState, useMemo, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, mutate, saveQuizToSupabase, uid, type DB } from "../lib/store";
 import { isConfigured } from "../lib/supabase";
-import { todayISO, type QuestionBankItem } from "../lib/demo";
+import { uploadCMSImage } from "../lib/cms";
+import { bnNum, todayISO, type QuestionBankItem } from "../lib/demo";
 import { Card, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import type { QuizQ } from "../lib/demo";
 
@@ -13,7 +14,7 @@ const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : undefined
 
 export default function QuizCreate() {
   const { session, roles, loading } = useAuth();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const nav = useNavigate();
   const [db] = useState<DB>(getDB());
   const [title, setTitle] = useState(""); const [subject, setSubject] = useState(""); const [batchId, setBatchId] = useState(db.batches[0]?.id || ""); const [date, setDate] = useState(todayISO()); const [limit, setLimit] = useState("10");
@@ -23,16 +24,41 @@ export default function QuizCreate() {
   const [isActive, setIsActive] = useState(true);
   const [qs, setQs] = useState<QuizQ[]>([blankQ(), blankQ()]);
   const [bankFilter, setBankFilter] = useState("");
+  const [bankSubject, setBankSubject] = useState("");
+  const [imgBusy, setImgBusy] = useState<number | null>(null);
+  const [imgErr, setImgErr] = useState("");
   const [msg, setMsg] = useState("");
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (!roles.some((r) => ["super_admin", "admin", "teacher"].includes(r))) return <Navigate to="/dashboard" replace />;
   const setQ = (i: number, patch: Partial<QuizQ>) => setQs((p) => p.map((q, j) => (j === i ? { ...q, ...patch } : q)));
+  // Optional image on a question (diagram / photo), uploaded from the
+  // device into the cms-images bucket. In demo mode (no Supabase) the
+  // image is kept as a local data URL so it still shows.
+  async function onQuestionImage(i: number, file?: File) {
+    if (!file) return;
+    setImgBusy(i); setImgErr("");
+    const { url, error } = await uploadCMSImage(file);
+    if (url) { setQ(i, { image_url: url }); setImgBusy(null); return; }
+    if (error) { setImgErr(t("ছবি আপলোড হয়নি: ", "Image upload failed: ") + error); setImgBusy(null); return; }
+    const reader = new FileReader();
+    reader.onload = () => { setQ(i, { image_url: String(reader.result || "") }); setImgBusy(null); };
+    reader.onerror = () => { setImgErr(t("ছবি পড়া যায়নি।", "Could not read the image.")); setImgBusy(null); };
+    reader.readAsDataURL(file);
+  }
   const setOpt = (i: number, oi: number, v: string) => setQs((p) => p.map((q, j) => (j === i ? { ...q, options: q.options.map((o, k) => (k === oi ? v : o)) } : q)));
   const addFromBank = (item: QuestionBankItem) =>
     setQs((p) => [...p, { q: item.question_text, options: [...item.options], answer: item.correct_index, marks: item.marks }]);
+  // Subject-wise bank picker: distinct subjects with counts, same source
+  // as the Question Bank page, so a quiz can be built subject by subject.
+  const bankSubjects = useMemo(() => {
+    const counts = new Map<string, number>();
+    (db.questionBank || []).forEach((b) => { const s = (b.subject || "সাধারণ").trim(); counts.set(s, (counts.get(s) || 0) + 1); });
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "bn"));
+  }, [db.questionBank]);
   const bankList = (db.questionBank || []).filter((b) =>
-    !bankFilter.trim() || b.question_text.toLowerCase().includes(bankFilter.toLowerCase()) || (b.subject || "").toLowerCase().includes(bankFilter.toLowerCase()));
+    (!bankSubject || (b.subject || "সাধারণ").trim() === bankSubject) &&
+    (!bankFilter.trim() || b.question_text.toLowerCase().includes(bankFilter.toLowerCase()) || (b.subject || "").toLowerCase().includes(bankFilter.toLowerCase())));
   async function submit(e: FormEvent) {
     e.preventDefault();
     const clean = qs.filter((q) => q.q.trim() && q.options.every((o) => o.trim()));
@@ -81,6 +107,10 @@ export default function QuizCreate() {
 
         <div className="border rounded-xl p-4 space-y-2 bg-slate-50">
           <b>{t("প্রশ্ন ব্যাংক থেকে যোগ করুন", "Add from question bank")}</b>
+          <select className={inputCls} value={bankSubject} onChange={(e) => setBankSubject(e.target.value)} aria-label={t("বিষয় দিয়ে ফিল্টার", "Filter by subject")}>
+            <option value="">{t("সব বিষয়", "All subjects")}</option>
+            {bankSubjects.map(([s, n]) => <option key={s} value={s}>{s} ({bnNum(n, lang)})</option>)}
+          </select>
           <input className={inputCls} placeholder={t("ব্যাংকে খুঁজুন (বিষয়/প্রশ্ন)", "Search bank (subject/question)")} value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} />
           {bankList.length ? (
             <div className="max-h-56 overflow-y-auto space-y-2">
@@ -98,6 +128,18 @@ export default function QuizCreate() {
           <div key={i} className="border rounded-xl p-4 space-y-2 bg-slate-50">
             <div className="flex justify-between items-center"><b>{t("প্রশ্ন", "Question")} {i + 1}</b><button type="button" className="text-red-600 text-sm" onClick={() => setQs((p) => p.filter((_, j) => j !== i))}>{t("মুছুন", "Delete")}</button></div>
             <input className={inputCls} placeholder={t("প্রশ্ন লিখুন", "Write the question")} value={q.q} onChange={(e) => setQ(i, { q: e.target.value })} />
+            {q.image_url ? (
+              <div>
+                <img src={q.image_url} alt="" className="max-h-48 w-auto rounded-lg border object-contain" />
+                <button type="button" className="text-red-600 text-sm mt-1" onClick={() => setQ(i, { image_url: undefined })}>{t("ছবি মুছুন", "Remove image")}</button>
+              </div>
+            ) : (
+              <label className="inline-flex items-center gap-2 text-sm text-royal border border-dashed border-royal/40 rounded-lg px-3 py-2 cursor-pointer w-fit bg-white">
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => onQuestionImage(i, e.target.files?.[0])} />
+                {imgBusy === i ? t("ছবি আপলোড হচ্ছে...", "Uploading image...") : t("📷 প্রশ্নের ছবি যোগ করুন (ঐচ্ছিক)", "📷 Add a question image (optional)")}
+              </label>
+            )}
+            {imgErr && <p className="text-xs text-red-600">{imgErr}</p>}
             {q.options.map((o, oi) => (
               <div key={oi} className="flex items-center gap-2">
                 <input type="radio" name={`ans-${i}`} checked={q.answer === oi} onChange={() => setQ(i, { answer: oi })} aria-label={t("সঠিক উত্তর", "Correct answer")} />

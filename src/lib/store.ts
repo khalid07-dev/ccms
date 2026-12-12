@@ -108,8 +108,8 @@ export async function loadFromSupabase(): Promise<DB | null> {
         const { data: roleData } = await supabase.rpc("my_roles");
         if (Array.isArray(roleData)) staff = roleData.some((r: unknown) => ["super_admin", "admin", "teacher"].includes(String(r)));
       } catch { /* not staff-detectable: treat as student path */ }
-      const mapStaffQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks });
-      const mapRpcQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: -1, marks: qq.marks });
+      const mapStaffQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: qq.correct_index, marks: qq.marks, image_url: qq.image_url || undefined });
+      const mapRpcQ = (qq: any) => ({ q: qq.question_text, options: qq.options, answer: -1, marks: qq.marks, image_url: qq.image_url || undefined });
       const loadQuestionsLegacy = async (quizId: string) => {
         if (!supabase) return [];
         const emb = await supabase.from("quizzes").select("*, quiz_questions(*)").eq("id", quizId).single();
@@ -250,8 +250,14 @@ export async function saveQuizToSupabase(quiz: any): Promise<{ ok: boolean; erro
     if (res.error) res = await supabase.from("quizzes").insert(base).select("id").single();
     const { data, error } = res;
     if (error || !data) return { ok: false, error: error?.message || "কুইজ সংরক্ষণ করা যায়নি" };
-    const rows = quiz.questions.map((q: any, i: number) => ({ quiz_id: data.id, question_text: q.q, options: q.options, correct_index: q.answer, marks: q.marks, order_no: i + 1 }));
-    const r2 = await supabase.from("quiz_questions").insert(rows);
+    const rows = quiz.questions.map((q: any, i: number) => ({ quiz_id: data.id, question_text: q.q, options: q.options, correct_index: q.answer, marks: q.marks, order_no: i + 1, image_url: q.image_url || null }));
+    let r2 = await supabase.from("quiz_questions").insert(rows);
+    if (r2.error && /image_url/i.test(r2.error.message || "")) {
+      // Migration 028 not run yet: retry without the image column so the
+      // quiz still saves (its questions just carry no image).
+      const legacy = rows.map(({ image_url, ...r }: any) => r);
+      r2 = await supabase.from("quiz_questions").insert(legacy);
+    }
     if (r2.error) {
       // Do not leave an orphan quiz row with no questions behind.
       await supabase.from("quizzes").delete().eq("id", data.id);

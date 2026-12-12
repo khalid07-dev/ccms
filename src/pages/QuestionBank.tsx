@@ -1,28 +1,37 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { getDB, loadFromSupabase, mutate, saveQuestionBankItemToSupabase, deleteQuestionBankItemFromSupabase, uid, type DB } from "../lib/store";
-import type { QuestionBankItem } from "../lib/demo";
+import { bnNum, type QuestionBankItem } from "../lib/demo";
 import { Card, inputCls, btnPrimary, btnGhost, Badge, Empty } from "../components/ui";
 
 const blankItem = (): QuestionBankItem => ({ id: "", subject: "", category: "general", question_text: "", options: ["", "", "", ""], correct_index: 0, marks: 1 });
 
 export default function QuestionBank() {
   const { session, roles, loading } = useAuth();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [db, setDb] = useState<DB>(getDB());
   const [form, setForm] = useState<QuestionBankItem>(blankItem());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("");
   const [msg, setMsg] = useState("");
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (!roles.some((r) => ["super_admin", "admin", "teacher"].includes(r))) return <Navigate to="/dashboard" replace />;
 
+  // Subject-wise bank: every distinct subject in the bank, with its
+  // question count. Picking one shows only that subject's questions.
+  const subjects = useMemo(() => {
+    const counts = new Map<string, number>();
+    (db.questionBank || []).forEach((b) => { const s = (b.subject || "সাধারণ").trim(); counts.set(s, (counts.get(s) || 0) + 1); });
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "bn"));
+  }, [db.questionBank]);
   const items = (db.questionBank || []).filter((b) =>
-    !filter.trim() || b.question_text.toLowerCase().includes(filter.toLowerCase()) || (b.subject || "").toLowerCase().includes(filter.toLowerCase()) || (b.category || "").toLowerCase().includes(filter.toLowerCase()));
+    (!subjectFilter || (b.subject || "সাধারণ").trim() === subjectFilter) &&
+    (!filter.trim() || b.question_text.toLowerCase().includes(filter.toLowerCase()) || (b.subject || "").toLowerCase().includes(filter.toLowerCase()) || (b.category || "").toLowerCase().includes(filter.toLowerCase())));
   const setOpt = (oi: number, v: string) => setForm((f) => ({ ...f, options: f.options.map((o, k) => (k === oi ? v : o)) }));
 
   async function submit(e: FormEvent) {
@@ -58,7 +67,11 @@ export default function QuestionBank() {
       <Card><form onSubmit={submit} className="space-y-3">
         <h2 className="font-bold">{editingId ? t("প্রশ্ন সম্পাদনা", "Edit question") : t("নতুন প্রশ্ন যোগ করুন", "Add a new question")}</h2>
         <div className="grid sm:grid-cols-2 gap-3">
-          <input className={inputCls} placeholder={t("বিষয়", "Subject")} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
+          <div>
+            <input className={inputCls} list="bank-subjects" placeholder={t("বিষয়", "Subject")} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
+            <datalist id="bank-subjects">{subjects.map(([s]) => <option key={s} value={s} />)}</datalist>
+            <p className="text-xs text-slate-500 mt-1">{t("টাইপ করলে আগের বিষয়গুলো দেখাবে — একই বিষয় একই বানানে লিখলে ব্যাংক বিষয়ভিত্তিক সাজানো থাকবে।", "Typing shows earlier subjects — using the same spelling keeps the bank organised by subject.")}</p>
+          </div>
           <input className={inputCls} placeholder={t("ক্যাটাগরি (যেমন: general/weekly/model)", "Category (e.g. general/weekly/model)")} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
         </div>
         <input className={inputCls} placeholder={t("প্রশ্ন লিখুন *", "Write the question *")} value={form.question_text} onChange={(e) => setForm((f) => ({ ...f, question_text: e.target.value }))} required />
@@ -81,7 +94,14 @@ export default function QuestionBank() {
       </form></Card>
 
       <Card>
-        <input className={inputCls} placeholder={t("খুঁজুন (বিষয়/ক্যাটাগরি/প্রশ্ন)", "Search (subject/category/question)")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <div className="space-y-2">
+          <select className={inputCls} value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)} aria-label={t("বিষয় দিয়ে ফিল্টার", "Filter by subject")}>
+            <option value="">{t("সব বিষয়", "All subjects")}</option>
+            {subjects.map(([s, n]) => <option key={s} value={s}>{s} ({bnNum(n, lang)})</option>)}
+          </select>
+          <input className={inputCls} placeholder={t("খুঁজুন (বিষয়/ক্যাটাগরি/প্রশ্ন)", "Search (subject/category/question)")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <p className="text-xs text-slate-500">{subjectFilter ? <>{t("বিষয়:", "Subject:")} <b>{subjectFilter}</b> — </> : null}{bnNum(items.length, lang)} {t("টি প্রশ্ন দেখানো হচ্ছে", "questions shown")}</p>
+        </div>
         <div className="mt-3 space-y-2">
           {items.length ? items.map((b) => (
             <div key={b.id} className="border rounded-xl p-3">
