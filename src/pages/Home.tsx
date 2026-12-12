@@ -103,6 +103,10 @@ const SUCCESS_SAMPLES = [
   { name: ["মেহজাবিন চৌধুরী", "Mehjabin Chowdhury"], uni: ["রাজশাহী বিশ্ববিদ্যালয়", "University of Rajshahi"], year: ["২০২৫ ব্যাচ", "Batch 2025"], init: "ম", color: "bg-violet-600", photo: "/images/students/student-6.webp", division: "বিজ্ঞান", position: "৫ম স্থান", quote: ["অনলাইন ক্লাস আর অফলাইন পরীক্ষা — দুটোর সমন্বয়ে বাসা থেকেও পুরো প্রস্তুতি নিতে পেরেছি।", "Online classes plus offline exams — the combination let me prepare fully from home."] },
 ];
 const MAP_URL = "https://www.google.com/maps?q=Binodpur+Bazar+Jame+Mosjid,+Rajshahi";
+// Live Google Map embed pinned on the branch (Binodpur Bazar Jame Mosjid,
+// lat 24.36768, lon 88.64416 — the coaching centre is in the building
+// behind the mosque).
+const MAP_EMBED_URL = "https://www.google.com/maps?q=24.36768,88.64416&z=17&output=embed";
 
 export default function Home() {
   const [lang, setLang] = useState<Lang>("bn");
@@ -568,17 +572,28 @@ export default function Home() {
         </section>
       )}
 
-      {/* Main branch — the illustration file has wide white margins baked
-          in, so the picture is scaled up ~12% inside an overflow-hidden
-          frame to fill it with the artwork instead of white space; the
-          900w/1800w srcset variants still serve a sharp file. */}
+      {/* Main branch — a live Google Map embed with the centre pinned and
+          highlighted by a Contest Coaching card on the map. The old
+          branch-hero illustration (with the car) is no longer used. */}
       <section id="branch" className="py-16 bg-white">
         <div className="max-w-6xl mx-auto px-4 grid md:grid-cols-2 gap-8 items-center">
-          <motion.picture className="block w-full overflow-hidden rounded-2xl" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
-            {srcSetFor("/images/branch-hero.webp", "avif") && <source type="image/avif" srcSet={srcSetFor("/images/branch-hero.webp", "avif")!} sizes="(max-width: 768px) 92vw, 560px" />}
-            {srcSetFor("/images/branch-hero.webp", "webp") && <source type="image/webp" srcSet={srcSetFor("/images/branch-hero.webp", "webp")!} sizes="(max-width: 768px) 92vw, 560px" />}
-            <img src="/images/branch-hero.webp" alt={t("কনটেস্ট কোচিং শাখা", "Contest Coaching branch")} className="rounded-2xl shadow-sm w-full object-cover scale-[1.12]" loading="lazy" decoding="async" />
-          </motion.picture>
+          <motion.div className="relative block w-full overflow-hidden rounded-2xl shadow-sm aspect-[4/3]" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
+            <iframe
+              title={t("কনটেস্ট কোচিং — গুগল ম্যাপ", "Contest Coaching — Google Map")}
+              src={MAP_EMBED_URL}
+              className="absolute inset-0 h-full w-full border-0"
+              loading="lazy"
+              allowFullScreen
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+            <div className="pointer-events-none absolute left-3 top-3 flex items-start gap-2.5 rounded-xl bg-white/95 px-3 py-2.5 shadow-lg">
+              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy text-white"><MapPin size={16} /></span>
+              <span>
+                <span className="block text-sm font-bold leading-tight text-navy">{t("কনটেস্ট কোচিং", "Contest Coaching")}</span>
+                <span className="block text-xs leading-tight text-slate-600">{t("ইউনিভার্সিটি শাখা (প্রধান) • বিনোদপুর বাজার, রাজশাহী", "University Branch (Main) • Binodpur Bazar, Rajshahi")}</span>
+              </span>
+            </div>
+          </motion.div>
           <div>
             <h2 className="text-3xl font-bold text-navy">{t("আমাদের শাখা", "Our Branch")}</h2>
             <h3 className="mt-4 text-xl font-semibold">{t("ইউনিভার্সিটি শাখা (প্রধান)", "University Branch (Main)")}</h3>
