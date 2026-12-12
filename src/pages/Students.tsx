@@ -4,6 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
 import { getDB, loadFromSupabase, generateTempPassword, setStudentPassword, studentChangePassword, findStudentByIdentity, displayStudentId, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, deleteStudentFromSupabase, logActivity, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
+import { studentLedger } from "../lib/finance";
 import { supabase, isConfigured } from "../lib/supabase";
 import { bdt, bnNum, type Student, type Batch, type Course, type Payment, type AttendanceRec } from "../lib/demo";
 import { Card, Badge, Empty, inputCls } from "../components/ui";
@@ -54,6 +55,7 @@ export default function Students() {
   const [pwNote, setPwNote] = useState("");
   // Delete student (staff only, from the detail view).
   const [delBusy, setDelBusy] = useState(false);
+  const [delArmed, setDelArmed] = useState(false);
   const [delNote, setDelNote] = useState("");
   // Password change (student's own profile).
   const [oldPw, setOldPw] = useState("");
@@ -75,8 +77,11 @@ export default function Students() {
   // Delete a student permanently (staff only). The database cascades it:
   // enrolments, fees/payments, attendance and exam results go with the
   // student; quiz attempts stay but lose the name. Cannot be undone.
+  // Two-step in-app confirm: the native window.confirm() dialog is
+  // suppressed in some browsers/automation, so the first click arms the
+  // button and only the second click deletes.
   async function removeStudent(s: Student) {
-    if (!confirm(t("এই শিক্ষার্থীকে ডাটাবেজ থেকে সম্পূর্ণ মুছে ফেলবেন? তার ব্যাচ ভর্তি, ফি ও পেমেন্ট, উপস্থিতি এবং পরীক্ষার ফলও মুছে যাবে। এই কাজ ফেরানো যাবে না।", "Delete this student from the database completely? Their batch enrolments, fees and payments, attendance and exam results will also be deleted. This cannot be undone."))) return;
+    setDelArmed(false);
     setDelBusy(true); setDelNote("");
     if (isConfigured) {
       const ok = await deleteStudentFromSupabase(s.id);
@@ -270,10 +275,14 @@ export default function Students() {
       ? myData!.payments.map((p) => ({ id: `pay-${p.receipt_no}`, student_id: s.id, amount: p.amount, method: p.method as Payment["method"], date: p.paid_at.slice(0, 10), receipt_no: p.receipt_no, status: p.status as Payment["status"] }))
       : db.payments.filter((p) => p.student_id === s.id);
     const paid = myPayments.reduce((a, p) => a + p.amount, 0);
+    // Total fee = course fee + admission fee (studentLedger, the same
+    // figure the Fees page, print pages and reminders use). The old code
+    // here summed only the fee structures, so it understated the total
+    // by the admission fee (e.g. ৳১,০০০ instead of ৳৬,০০০) and showed
+    // the due as ৳০ after the first payment.
     const feeDue = selfReady
       ? myData!.total_fee
-      : (db.fees || []).filter((f) => f.course_id === course?.id).reduce((a, f) => a + f.amount, 0)
-        || (course ? (course.discounted_fee ?? course.fee) : 0);
+      : (studentLedger(db, s.id)?.totalFee ?? (course ? (course.discounted_fee ?? course.fee) : 0));
     const att: AttendanceRec[] = academicReady
       ? myAcademic!.attendance.map((a) => ({ id: a.id, batch_id: a.batch_id, date: a.att_date, student_id: s.id, status: a.status }))
       : db.attendance.filter((a) => a.student_id === s.id);
@@ -445,7 +454,8 @@ export default function Students() {
             <Card>
               <h3 className="font-bold text-red-700">{t("শিক্ষার্থী মুছুন", "Delete student")}</h3>
               <p className="text-sm text-slate-500 mt-2">{t("ডাটাবেজ থেকে এই শিক্ষার্থীকে সম্পূর্ণ মুছে ফেলবে। তার ব্যাচ ভর্তি, ফি ও পেমেন্ট, উপস্থিতি এবং পরীক্ষার ফলও মুছে যাবে। কুইজের উত্তরগুলো থেকে যাবে, তবে নাম ছাড়া। এই কাজ ফেরানো যাবে না।", "Permanently deletes this student from the database. Their batch enrolments, fees and payments, attendance and exam results will also be deleted. Quiz attempts remain, but without a name. This cannot be undone.")}</p>
-              <button onClick={() => removeStudent(s)} disabled={delBusy} className="mt-3 bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-60">{delBusy ? t("মুছা হচ্ছে…", "Deleting…") : t("শিক্ষার্থী মুছুন", "Delete student")}</button>
+              <button onClick={() => (delArmed ? removeStudent(s) : setDelArmed(true))} disabled={delBusy} className="mt-3 bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-60">{delBusy ? t("মুছা হচ্ছে…", "Deleting…") : delArmed ? t("নিশ্চিত — মুছে ফেলুন", "Confirm — delete now") : t("শিক্ষার্থী মুছুন", "Delete student")}</button>
+              {delArmed && !delBusy && <button onClick={() => setDelArmed(false)} className="mt-3 ml-2 border px-4 py-2 rounded-lg text-sm">{t("বাতিল", "Cancel")}</button>}
               {delNote && <p className="text-sm text-red-600 mt-2">{delNote}</p>}
             </Card>
           )}

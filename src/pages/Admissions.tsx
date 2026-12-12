@@ -235,6 +235,9 @@ export default function Admissions() {
           const batches = batchesOfCourse(a.course_id);
           const assigned = a.status === "approved" ? studentBatch(undefined, a.id) : undefined;
           const student = a.status === "approved" ? db.students.find((s) => s.admission_id === a.id) : undefined;
+          // What the family will actually pay: course fee + admission fee.
+          const cf = courseFee(db, a.course_id);
+          const af = Number(db.courses.find((x) => x.id === a.course_id)?.admission_fee ?? 0);
           return (
             <div key={a.id} className="flex flex-wrap items-start justify-between gap-3 py-3 border-b last:border-0">
               <div className="min-w-0">
@@ -245,7 +248,7 @@ export default function Admissions() {
                 ) : null}
                 <p className="text-sm text-slate-500">
                   {t("আবেদনের তারিখ", "Applied")}: {a.created_at} · {t("কোর্স", "Course")}: {courseName(a.course_id)}
-                  {a.course_id ? <span> · {t("কোর্স ফি", "Course fee")}: {bdt(courseFee(db, a.course_id), lang)}</span> : null}
+                  {a.course_id ? <span> · {t("মোট ফি", "Total fee")}: {bdt(cf + af, lang)}{af > 0 ? ` (${t("কোর্স", "Course")} ${bdt(cf, lang)} + ${t("ভর্তি", "Admission")} ${bdt(af, lang)})` : ""}</span> : null}
                   {assigned && <span> · {t("ব্যাচ", "Batch")}: {assigned.name} ({assigned.code})</span>}
                   {student && <span> · {t("শিক্ষার্থী আইডি", "Student ID")}: {student.student_id}</span>}
                 </p>
