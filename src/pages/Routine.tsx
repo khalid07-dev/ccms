@@ -13,6 +13,7 @@ import {
   findStudentByIdentity,
   fetchMyStudentData,
   fetchMyAcademicData,
+  roomLabel,
   type DB,
   type MyStudentData,
   type MyAcademicData,
@@ -336,7 +337,7 @@ export default function Routine() {
       </p>
       <p className="text-xs text-slate-500">
         {teacherName(r.teacher_id, r.id)}
-        {r.room ? ` · ${t("রুম", "Room")} ${r.room}` : ""} · {r.class_type === "online" ? t("অনলাইন", "Online") : t("অফলাইন", "Offline")}
+        {r.room ? ` · ${roomLabel(r.room, t("রুম", "Room"))}` : ""} · {r.class_type === "online" ? t("অনলাইন", "Online") : t("অফলাইন", "Offline")}
       </p>
       {staff && (
         <div className="flex flex-wrap gap-1 mt-2">

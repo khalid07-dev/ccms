@@ -5,7 +5,7 @@ import { Users, BookOpen, UserPlus, Wallet, Trophy, ClipboardCheck } from "lucid
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
 import { isStaffRole } from "../components/Layout";
-import { getDB, loadFromSupabase, leaderboard, quizStatus, nextScheduledQuiz, findStudentByIdentity, formatDhakaTime, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
+import { getDB, loadFromSupabase, leaderboard, quizStatus, nextScheduledQuiz, findStudentByIdentity, formatDhakaTime, fetchMyStudentData, fetchMyQuizAttempts, fetchMyAcademicData, roomLabel, type DB, type MyStudentData, type MyQuizAttempt, type MyAcademicData } from "../lib/store";
 import { studentLedger } from "../lib/finance";
 import { supabase, isConfigured } from "../lib/supabase";
 import { gradeFor } from "./Exams";
@@ -231,7 +231,7 @@ export default function Dashboard() {
         .sort((a, b) => a.start_time.localeCompare(b.start_time))
         .map((r) => ({
           key: r.routine_id, subject: r.subject,
-          meta: `${r.batch_name}${r.teacher_name ? ` · ${r.teacher_name}` : ""}${r.room ? ` · ${t("রুম", "Room")} ${r.room}` : ""}`,
+          meta: `${r.batch_name}${r.teacher_name ? ` · ${r.teacher_name}` : ""}${r.room ? ` · ${roomLabel(r.room, t("রুম", "Room"))}` : ""}`,
           time: r.end_time ? `${r.start_time}–${r.end_time}` : r.start_time,
         }));
     }
@@ -243,7 +243,7 @@ export default function Dashboard() {
         const teacher = db.teachers.find((x) => x.id === r.teacher_id);
         return {
           key: r.id, subject: r.subject,
-          meta: `${batch?.name || ""}${teacher ? ` · ${teacher.full_name}` : ""}${r.room ? ` · ${t("রুম", "Room")} ${r.room}` : ""}`,
+          meta: `${batch?.name || ""}${teacher ? ` · ${teacher.full_name}` : ""}${r.room ? ` · ${roomLabel(r.room, t("রুম", "Room"))}` : ""}`,
           time: r.end_time ? `${r.start_time}–${r.end_time}` : r.start_time,
         };
       });

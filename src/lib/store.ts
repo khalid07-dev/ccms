@@ -36,6 +36,18 @@ export function formatDhakaDateTime(iso?: string | null, locale = "bn-BD"): stri
   return d.toLocaleString(locale, { timeZone: DHAKA_TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+// ---- Room label -------------------------------------------------------------
+// The room value may already carry the "রুম"/"Room" prefix (the routine
+// form placeholder suggests "রুম ২০১"), so render the prefix once,
+// never twice ("রুম রুম ১").
+export function roomLabel(room: string | null | undefined, label: string): string {
+  if (!room) return "";
+  const v = room.trim();
+  if (!v) return "";
+  if (/^রুম\b/i.test(v) || /^room\b/i.test(v)) return v;
+  return `${label} ${v}`;
+}
+
 // ---- Student identity helpers ----------------------------------------------
 // The student login ID is the registration/roll number; the internal
 // STU-... code is only a fallback (Khalid, the first real student, has no
