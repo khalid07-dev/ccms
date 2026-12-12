@@ -172,6 +172,26 @@ export function incomeVsExpense(db: DB, expenses: Expense[] = db.expenses ?? [])
 }
 
 // ---- Expenses: Supabase + localStorage fallback ----------------------------------
+// Expense categories for the dedicated ব্যয় হিসাব page (and the old
+// Accounts form). Slugs are stored in the DB; labels render in Bengali.
+export const EXPENSE_CATEGORIES: { value: string; bn: string; en: string }[] = [
+  { value: "printing", bn: "ছাপা ও পোস্টার", en: "Printing & Posters" },
+  { value: "rent", bn: "অফিস ভাড়া", en: "Office Rent" },
+  { value: "salary", bn: "বেতন ও সম্মানী", en: "Salaries" },
+  { value: "utility", bn: "বিদ্যুৎ / পানি / গ্যাস", en: "Utilities" },
+  { value: "transport", bn: "যাতায়াত", en: "Transport" },
+  { value: "office", bn: "অফিস সামগ্রী", en: "Office Supplies" },
+  { value: "exam", bn: "পরীক্ষা ও প্রশ্নপত্র", en: "Exams" },
+  { value: "maintenance", bn: "মেরামত", en: "Maintenance" },
+  { value: "general", bn: "সাধারণ", en: "General" },
+  { value: "other", bn: "অন্যান্য", en: "Other" },
+];
+export function expenseCategoryLabel(value: string, lang: string): string {
+  const c = EXPENSE_CATEGORIES.find((x) => x.value === value);
+  if (!c) return value;
+  return lang === "bn" ? c.bn : c.en;
+}
+
 export async function loadExpenses(): Promise<Expense[]> {
   const local = (): Expense[] => {
     try {
@@ -187,6 +207,7 @@ export async function loadExpenses(): Promise<Expense[]> {
           id: e.id, title: e.title, category: e.category || "general",
           amount: Number(e.amount || 0), date: (e.expense_date || "").slice(0, 10),
           method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined,
+          voucher_url: e.voucher_url || undefined, paid_to: e.paid_to || undefined,
         }));
       }
       if (!error && data) return []; // table exists but is empty — trust it
@@ -206,6 +227,7 @@ export async function saveExpenseToSupabase(expense: Expense): Promise<string | 
       title: expense.title, category: expense.category || "general",
       amount: expense.amount, expense_date: expense.date, method: expense.method || "cash",
       note: expense.note || null, receipt_no: expense.receipt_no || null,
+      voucher_url: expense.voucher_url || null, paid_to: expense.paid_to || null,
     };
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let res;

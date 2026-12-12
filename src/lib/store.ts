@@ -173,7 +173,7 @@ export async function loadFromSupabase(): Promise<DB | null> {
     ]);
     if (!pays.error && pays.data) d.payments = pays.data.map((p: any) => ({ id: p.id, student_id: p.student_id, amount: Number(p.amount), method: p.method, date: (p.paid_at || "").slice(0, 10), receipt_no: p.receipt_no || "", note: p.note || undefined, transaction_id: p.transaction_id || undefined, installment_no: p.installment_no ?? undefined, total_installments: p.total_installments ?? undefined, status: p.status || undefined }));
     if (!feeS.error && feeS.data) d.fees = feeS.data.map((f: any) => ({ id: f.id, course_id: f.course_id, amount: Number(f.amount), label: f.label }));
-    if (!exps.error && exps.data) (d as any).expenses = exps.data.map((e: any) => ({ id: e.id, title: e.title, category: e.category, amount: Number(e.amount), date: (e.expense_date || "").slice(0, 10), method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined }));
+    if (!exps.error && exps.data) (d as any).expenses = exps.data.map((e: any) => ({ id: e.id, title: e.title, category: e.category, amount: Number(e.amount), date: (e.expense_date || "").slice(0, 10), method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined, voucher_url: e.voucher_url || undefined, paid_to: e.paid_to || undefined }));
     const s = await supabase.from("website_settings").select("*");
     if (!s.error && s.data) {
       const m: any = {}; s.data.forEach((r: any) => (m[r.key] = r.value));

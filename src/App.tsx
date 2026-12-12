@@ -34,6 +34,7 @@ const Admins = lazy(() => import("./pages/Admins"));
 const Permissions = lazy(() => import("./pages/Permissions"));
 const CMS = lazy(() => import("./pages/CMS"));
 const Finance = lazy(() => import("./pages/Finance"));
+const Expenses = lazy(() => import("./pages/Expenses"));
 const QuestionBank = lazy(() => import("./pages/QuestionBank"));
 const QuizResults = lazy(() => import("./pages/QuizResults"));
 const Reminders = lazy(() => import("./pages/Reminders"));
@@ -94,6 +95,7 @@ export default function App() {
                 <Route path="/permissions" element={<StaffOnly><Permissions /></StaffOnly>} />
                 <Route path="/cms" element={<StaffOnly><CMS /></StaffOnly>} />
                 <Route path="/finance" element={<StaffOnly><Finance /></StaffOnly>} />
+              <Route path="/expenses" element={<StaffOnly><Expenses /></StaffOnly>} />
                 <Route path="/materials" element={<Materials />} />
                 <Route path="/assignments" element={<Assignments />} />
                 <Route path="/search" element={<StaffOnly><Search /></StaffOnly>} />

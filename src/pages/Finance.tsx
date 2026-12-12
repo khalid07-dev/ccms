@@ -1,17 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LangContext";
-import { getDB, loadFromSupabase, mutate, uid, teacherSalarySummary } from "../lib/store";
-import { bdt, bnNum, todayISO, type DB, type Expense } from "../lib/demo";
+import { getDB, loadFromSupabase, teacherSalarySummary } from "../lib/store";
+import { bdt, bnNum, type DB, type Expense } from "../lib/demo";
 import { canPerm } from "../lib/permissions";
-import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
+import { Card, Empty, Badge, inputCls, btnGhost } from "../components/ui";
 import {
   financeSummary, dueList, monthlyIncome, yearlyIncome, incomeVsExpense,
-  loadExpenses, saveExpensesLocal, saveExpenseToSupabase, deleteExpenseFromSupabase,
+  loadExpenses,
 } from "../lib/finance";
-
-const EXPENSE_CATEGORIES = ["general", "rent", "salary", "utility", "printing", "transport", "other"];
 
 function Bar({ label, value, max }: { label: string; value: number; max: number }) {
   return <div className="flex items-center gap-3 py-1.5 text-sm"><span className="w-24 shrink-0">{label}</span><div className="flex-1 bg-slate-100 rounded-full h-3 overflow-hidden"><div className="bg-emerald h-full rounded-full" style={{ width: Math.max(4, (value / Math.max(1, max)) * 100) + "%" }} /></div><b className="w-28 text-right">{value.toLocaleString("en-US")}</b></div>;
@@ -33,11 +31,6 @@ export default function Finance() {
   const [db, setDb] = useState<DB>(getDB());
   const [expenses, setExpenses] = useState<Expense[]>(db.expenses ?? []);
   const [year, setYear] = useState(new Date().getFullYear());
-  // Expense form
-  const [title, setTitle] = useState(""); const [category, setCategory] = useState("general");
-  const [amount, setAmount] = useState(""); const [date, setDate] = useState(todayISO());
-  const [method, setMethod] = useState("cash"); const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => { loadFromSupabase().then((d) => d && setDb({ ...d })); }, []);
   useEffect(() => {
@@ -61,30 +54,6 @@ export default function Finance() {
   const { income, expense, profit } = incomeVsExpense(db, expenses);
   const maxMonthly = Math.max(1, ...s.monthlyRevenue.map((x) => x.amount));
   const totalExpense = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
-
-  function persistExpenses(next: Expense[]) {
-    setExpenses(next);
-    saveExpensesLocal(next);
-    mutate((d) => { d.expenses = next; });
-    setDb({ ...getDB() });
-  }
-
-  async function addExpense(e: FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || !amount || Number(amount) <= 0) return;
-    setSaving(true);
-    const ex: Expense = { id: uid(), title: title.trim(), category, amount: Number(amount), date, method, note: note || undefined };
-    const sbId = await saveExpenseToSupabase(ex);
-    if (sbId) ex.id = sbId;
-    persistExpenses([ex, ...expenses]);
-    setTitle(""); setAmount(""); setNote(""); setCategory("general"); setMethod("cash"); setDate(todayISO());
-    setSaving(false);
-  }
-
-  async function removeExpense(id: string) {
-    await deleteExpenseFromSupabase(id);
-    persistExpenses(expenses.filter((x) => x.id !== id));
-  }
 
   function exportDue() {
     exportCSV(
@@ -134,27 +103,13 @@ export default function Finance() {
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Card><h2 className="font-bold mb-3">{t("ব্যয় যোগ করুন", "Add an expense")}</h2>
-          <form onSubmit={addExpense} className="space-y-3">
-            <input className={inputCls} placeholder={t("শিরোনাম * (যেমন: অফিস ভাড়া)", "Title * (e.g. office rent)")} value={title} onChange={(e) => setTitle(e.target.value)} required />
-            <div className="grid grid-cols-2 gap-3">
-              <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-              <input className={inputCls} type="number" min="1" placeholder={t("টাকা *", "Amount *")} value={amount} onChange={(e) => setAmount(e.target.value)} required />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <input className={inputCls} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-              <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)}><option value="cash">{t("নগদ", "Cash")}</option><option value="bKash">bKash</option><option value="Nagad">Nagad</option><option value="bank">{t("ব্যাংক", "Bank")}</option></select>
-            </div>
-            <input className={inputCls} placeholder={t("মন্তব্য", "Note")} value={note} onChange={(e) => setNote(e.target.value)} />
-            <button className={btnPrimary} disabled={saving}>{saving ? t("সংরক্ষণ হচ্ছে...", "Saving...") : t("যোগ করুন", "Add expense")}</button>
-          </form>
-          <h3 className="font-bold mt-5 mb-2">{t("ব্যয়ের তালিকা", "Expense list")} · {bdt(totalExpense, lang)}</h3>
-          {expenses.length ? expenses.map((ex) => (
-            <div key={ex.id} className="flex justify-between items-center py-2 border-b last:border-0 text-sm">
-              <span>{ex.title} <span className="text-slate-400">· {ex.category} · {ex.date} · {ex.method}</span>{ex.note ? <span className="text-slate-400"> · {ex.note}</span> : null}</span>
-              <span className="flex items-center gap-2"><b>{bdt(ex.amount, lang)}</b><button className="text-red-600 text-xs" onClick={() => removeExpense(ex.id)}>{t("মুছুন", "Delete")}</button></span>
-            </div>
-          )) : <Empty text={t("কোনো ব্যয় নেই।", "No expenses.")} />}
+        <Card>
+          <h2 className="font-bold mb-2">{t("ব্যয় হিসাব", "Expense Accounts")}</h2>
+          <p className="text-sm text-slate-500">{t("সব খরচের হিসাব এখন আলাদা পেজে থাকে — ভাউচারের ছবিসহ প্রমাণ।", "All expenses now live on their own page — with voucher photos as proof.")}</p>
+          <div className="flex justify-between items-center mt-3 text-sm">
+            <span>{t("মোট ব্যয়", "Total expense")}</span><b className="text-red-600">{bdt(totalExpense, lang)}</b>
+          </div>
+          <Link to="/expenses" className="text-royal text-sm font-medium inline-block mt-3">{t("ব্যয় হিসাব দেখুন ও নতুন ব্যয় যোগ করুন →", "Open Expense Accounts to view or add expenses →")}</Link>
         </Card>
 
         <div className="space-y-4">
