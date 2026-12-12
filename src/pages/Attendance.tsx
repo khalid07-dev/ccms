@@ -138,7 +138,14 @@ export default function Attendance() {
   }, [db.attendance, allBatchStudents, effectiveBatchId, month]);
 
   // History: distinct dates for this batch, newest first, with counts.
-  const history = useMemo(() => {
+  // Derived INLINE every render, not useMemo: save() mutates the shared
+  // attendance array in place, so a useMemo keyed on the array reference
+  // never recomputed and the history kept showing "কোনো উপস্থিতি রেকর্ড
+  // নেই।" after a save even though the row was saved (A–Z QA re-test,
+  // 2026-12-12). The monthly stats only looked correct because their
+  // memo also depends on allBatchStudents, which is a fresh array each
+  // render.
+  const history = (() => {
     const byDate = new Map<string, { present: number; absent: number; late: number; total: number }>();
     db.attendance.forEach((a) => {
       if (a.batch_id !== effectiveBatchId) return;
@@ -150,7 +157,7 @@ export default function Attendance() {
       byDate.set(a.date, row);
     });
     return [...byDate.entries()].sort((x, y) => (y[0] < x[0] ? -1 : 1));
-  }, [db.attendance, effectiveBatchId]);
+  })();
 
   function markAll(status: AttStatus) {
     setMarks((m) => {
