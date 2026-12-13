@@ -269,6 +269,10 @@ export default function Teachers() {
       id: uid(), title: `${t("শিক্ষক পেমেন্ট", "Teacher payment")} — ${selected.full_name}`,
       category: "teacher_payment", amount: pay.amount, date: pay.paid_at, method: pay.method,
       note: pay.note, receipt_no: pay.receipt_no, paid_to: selected.full_name, teacher_id: selected.id,
+      // The mirrored expense counts under the admin who recorded the
+      // teacher payment, like an expense entered on the Expenses page.
+      created_by: session?.user.id,
+      created_by_name: (session?.user.user_metadata as any)?.full_name || session?.user.email || undefined,
     };
     const expId = await saveExpenseToSupabase(expense);
     if (expId) {

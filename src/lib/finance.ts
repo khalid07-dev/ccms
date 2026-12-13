@@ -212,6 +212,7 @@ export async function loadExpenses(): Promise<Expense[]> {
           method: e.method || "cash", note: e.note || undefined, receipt_no: e.receipt_no || undefined,
           voucher_url: e.voucher_url || undefined, paid_to: e.paid_to || undefined,
           teacher_id: e.teacher_id || undefined,
+          created_by: e.created_by || undefined, created_by_name: e.created_by_name || undefined,
         }));
       }
       if (!error && data) return []; // table exists but is empty — trust it
@@ -237,9 +238,12 @@ export async function saveExpenseToSupabase(expense: Expense): Promise<string | 
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let res;
     if (expense.id && UUID_RE.test(expense.id)) {
+      // Update: never overwrite who originally entered the expense.
       res = await supabase.from("expenses").update(payload).eq("id", expense.id).select("id").single();
     } else {
-      res = await supabase.from("expenses").insert(payload).select("id").single();
+      // Insert: record who entered it (id + display name) — shown on the
+      // row and used by the monthly per-admin summary.
+      res = await supabase.from("expenses").insert({ ...payload, created_by: expense.created_by || null, created_by_name: expense.created_by_name || null }).select("id").single();
     }
     if (res.error || !res.data) return null;
     return res.data.id as string;

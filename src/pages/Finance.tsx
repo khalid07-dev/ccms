@@ -109,7 +109,11 @@ export default function Finance() {
           <div className="flex justify-between items-center mt-3 text-sm">
             <span>{t("মোট ব্যয়", "Total expense")}</span><b className="text-red-600">{bdt(totalExpense, lang)}</b>
           </div>
-          <Link to="/expenses" className="text-royal text-sm font-medium inline-block mt-3">{t("ব্যয় হিসাব দেখুন ও নতুন ব্যয় যোগ করুন →", "Open Expense Accounts to view or add expenses →")}</Link>
+          {roles.some((r) => ["super_admin", "admin"].includes(r)) ? (
+            <Link to="/expenses" className="text-royal text-sm font-medium inline-block mt-3">{t("ব্যয় হিসাব দেখুন ও নতুন ব্যয় যোগ করুন →", "Open Expense Accounts to view or add expenses →")}</Link>
+          ) : (
+            <p className="text-xs text-slate-500 mt-3">{t("ব্যয়ের হিসাব শুধু অ্যাডমিনরা রাখেন।", "Only admins keep the expense accounts.")}</p>
+          )}
         </Card>
 
         <div className="space-y-4">

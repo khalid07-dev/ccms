@@ -53,10 +53,13 @@ export default function Expenses() {
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
   if (!session) return <Navigate to="/login" replace />;
-  const staff = roles.some((r) => ["super_admin", "admin", "accountant"].includes(r));
-  // Same money gate as Accounts: super_admin always passes, accountants keep
-  // access, an admin needs can_finance. Teachers/students never see expenses.
-  if (!staff || (!canPerm(perms, "can_finance", roles) && !roles.includes("accountant"))) return <Navigate to="/dashboard" replace />;
+  const staff = roles.some((r) => ["super_admin", "admin"].includes(r));
+  // Admin-only: only super_admin / admin keep expense records — the
+  // accountant no longer has access here. An admin still needs can_finance
+  // (super_admin always passes). Teachers/students never see expenses.
+  if (!staff || !canPerm(perms, "can_finance", roles)) return <Navigate to="/dashboard" replace />;
+  // Who is entering expenses right now — auth display name, else email.
+  const myName = (session?.user.user_metadata as any)?.full_name || session?.user.email || "";
 
   // Only currently active teachers can be paid through this page (a missing
   // employment_status counts as active, same as the Teachers page).
@@ -90,6 +93,25 @@ export default function Expenses() {
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [filtered]);
   const maxCat = Math.max(1, ...byCategory.map(([, v]) => v));
+
+  // Monthly per-admin spending: which admin entered how much in the
+  // selected month (the month filter above; "সব মাস" = all time). Groups by
+  // the name stored when the expense was entered; rows without one count
+  // under "অজানা". Follows the month filter only — not category/search —
+  // so it always answers "this month, who spent how much".
+  const byAdmin = useMemo(() => {
+    const rows = month ? expenses.filter((e) => (e.date || "").startsWith(month)) : expenses;
+    const m = new Map<string, { total: number; count: number }>();
+    rows.forEach((e) => {
+      const name = e.created_by_name || t("অজানা", "Unknown");
+      const r = m.get(name) || { total: 0, count: 0 };
+      r.total += Number(e.amount || 0); r.count += 1;
+      m.set(name, r);
+    });
+    return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total);
+  }, [expenses, month]);
+  const maxAdmin = Math.max(1, ...byAdmin.map((x) => x.total));
+  const totalByAdminMonth = byAdmin.reduce((a, x) => a + x.total, 0);
 
   function persist(next: Expense[]) {
     setExpenses(next);
@@ -136,6 +158,10 @@ export default function Expenses() {
     if (!title.trim() || !amount || Number(amount) <= 0) return;
     if (category === "teacher_payment" && !teacherId) return;
     setSaving(true);
+    // Keep the original creator on edit; stamp the current admin on a new
+    // expense (id + display name — shown on the row and in the monthly
+    // per-admin summary).
+    const prev = editId ? expenses.find((x) => x.id === editId) : undefined;
     const ex: Expense = {
       id: editId || uid(), title: title.trim(), category,
       amount: Number(amount), date, method,
@@ -143,6 +169,8 @@ export default function Expenses() {
       receipt_no: receiptNo.trim() || undefined,
       teacher_id: category === "teacher_payment" ? teacherId || undefined : undefined,
       voucher_url: voucherUrl || undefined,
+      created_by: prev?.created_by ?? session?.user.id,
+      created_by_name: prev?.created_by_name ?? (myName || undefined),
     };
     const sbId = await saveExpenseToSupabase(ex);
     if (sbId) ex.id = sbId;
@@ -168,8 +196,8 @@ export default function Expenses() {
 
   function exportCSV() {
     const esc = (v: string | number) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-    const header = ["Date", "Title", "Category", "Teacher", "Paid To", "Method", "Amount (BDT)", "Note", "Voucher"];
-    const rows = filtered.map((ex) => [ex.date, ex.title, expenseCategoryLabel(ex.category, "en"), teacherName(ex.teacher_id) || "", ex.paid_to || "", ex.method, ex.amount, ex.note || "", ex.voucher_url || ""]);
+    const header = ["Date", "Title", "Category", "Teacher", "Paid To", "Method", "Amount (BDT)", "Note", "Voucher", "Added By"];
+    const rows = filtered.map((ex) => [ex.date, ex.title, expenseCategoryLabel(ex.category, "en"), teacherName(ex.teacher_id) || "", ex.paid_to || "", ex.method, ex.amount, ex.note || "", ex.voucher_url || "", ex.created_by_name || ""]);
     const blob = new Blob(["\uFEFF" + [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -266,6 +294,22 @@ export default function Expenses() {
       </div>
 
       <Card>
+        <div className="flex flex-wrap items-baseline gap-2 mb-3">
+          <h2 className="font-bold">{t("মাসের অ্যাডমিনভিত্তিক ব্যয়", "Spending by admin this month")}</h2>
+          <span className="text-sm text-slate-500">· {month || t("সব মাস", "All months")}</span>
+          <span className="text-sm text-slate-500 ml-auto">{t("মোট", "Total")} <b className="text-red-600">{bdt(totalByAdminMonth, lang)}</b></span>
+        </div>
+        {byAdmin.length ? byAdmin.map((a) => (
+          <div key={a.name} className="flex items-center gap-3 py-1.5 text-sm">
+            <span className="w-40 shrink-0 truncate" title={a.name}>{a.name} <span className="text-slate-400">({bnNum(a.count, lang)} {t("টি", "records")})</span></span>
+            <div className="flex-1 bg-slate-100 rounded-full h-3 overflow-hidden"><div className="bg-red-400 h-full rounded-full" style={{ width: Math.max(4, (a.total / maxAdmin) * 100) + "%" }} /></div>
+            <b className="w-28 text-right text-red-600">{bdt(a.total, lang)}</b>
+          </div>
+        )) : <Empty text={t("এই মাসে এখনো কোনো ব্যয় নেই।", "No expenses this month yet.")} />}
+        <p className="text-xs text-slate-500 mt-2">{t("যে অ্যাডমিন ব্যয়টি দিয়েছেন, তার নামে হিসাব জমা হয় — মাস বদলাতে উপরের মাস ফিল্টার ব্যবহার করুন।", "Each expense counts under the admin who entered it — use the month filter above to change months.")}</p>
+      </Card>
+
+      <Card>
         <div className="flex flex-wrap items-center gap-3 mb-3">
           <h2 className="font-bold">{t("ব্যয়ের তালিকা", "Expense list")}</h2>
           <span className="text-sm text-slate-500">· {bdt(totalFiltered, lang)}</span>
@@ -289,6 +333,7 @@ export default function Expenses() {
                 <p className="font-medium">{ex.title} <Badge>{expenseCategoryLabel(ex.category, lang)}</Badge></p>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {ex.date} · {lang === "bn" ? METHOD_LABELS[ex.method]?.bn ?? ex.method : METHOD_LABELS[ex.method]?.en ?? ex.method}
+                  {ex.created_by_name ? ` · ${t("যোগ করেছেন", "Added by")}: ${ex.created_by_name}` : ""}
                   {ex.teacher_id && teacherName(ex.teacher_id) ? ` · ${t("শিক্ষক", "Teacher")}: ${teacherName(ex.teacher_id)}` : ""}
                   {ex.paid_to && ex.paid_to !== teacherName(ex.teacher_id) ? ` · ${t("প্রাপক", "Paid to")}: ${ex.paid_to}` : ""}
                   {ex.receipt_no ? ` · ${t("ভাউচার নং", "Voucher no.")}: ${ex.receipt_no}` : ""}
