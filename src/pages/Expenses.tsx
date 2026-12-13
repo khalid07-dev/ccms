@@ -8,7 +8,7 @@ import { canPerm } from "../lib/permissions";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import {
   loadExpenses, saveExpensesLocal, saveExpenseToSupabase, deleteExpenseFromSupabase,
-  EXPENSE_CATEGORIES, expenseCategoryLabel,
+  EXPENSE_CATEGORIES, expenseCategoryLabel, fetchMyAdminProfileName,
 } from "../lib/finance";
 import { uploadCMSImage } from "../lib/cms";
 
@@ -45,10 +45,14 @@ export default function Expenses() {
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  // The current admin's profile name (admins.full_name), resolved once on
+  // load — this is the name stamped on expenses they enter.
+  const [myProfileName, setMyProfileName] = useState("");
 
   useEffect(() => {
     loadExpenses().then((list) => { setExpenses(list); setLoaded(true); });
     loadFromSupabase().then((d) => d && setTeachers(d.teachers ?? []));
+    fetchMyAdminProfileName(session).then(setMyProfileName);
   }, []);
 
   if (loading) return <div className="grid place-items-center py-20 text-slate-500">লোড হচ্ছে...</div>;
@@ -58,8 +62,10 @@ export default function Expenses() {
   // accountant no longer has access here. An admin still needs can_finance
   // (super_admin always passes). Teachers/students never see expenses.
   if (!staff || !canPerm(perms, "can_finance", roles)) return <Navigate to="/dashboard" replace />;
-  // Who is entering expenses right now — auth display name, else email.
-  const myName = (session?.user.user_metadata as any)?.full_name || session?.user.email || "";
+  // Who is entering expenses right now — the account's profile name from
+  // the admins table, falling back to the login's display name / email
+  // while the profile lookup is still loading.
+  const myName = myProfileName || (session?.user.user_metadata as any)?.full_name || session?.user.email || "";
 
   // Only currently active teachers can be paid through this page (a missing
   // employment_status counts as active, same as the Teachers page).

@@ -225,6 +225,25 @@ export function saveExpensesLocal(expenses: Expense[]) {
   try { localStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses)); } catch { /* ignore */ }
 }
 
+// ---- Admin profile name -----------------------------------------------------
+// The name shown as "who entered this expense" must come from THAT
+// account's profile — the full_name on the admin's row in public.admins
+// (set on the Admins page), not from the login's auth display name. Fall
+// back to the auth display name, then the email, so a row is never blank.
+// RLS lets an admin read only their own admins row, which is all this
+// needs (super_admin can read every row).
+export async function fetchMyAdminProfileName(session: { user?: { id?: string; email?: string; user_metadata?: any } } | null): Promise<string> {
+  const user = session?.user;
+  if (!user) return "";
+  if (isConfigured && supabase && user.id) {
+    try {
+      const { data } = await supabase.from("admins").select("full_name").eq("user_id", user.id).maybeSingle();
+      if (data?.full_name?.trim()) return data.full_name.trim();
+    } catch { /* fall through to the auth fallbacks */ }
+  }
+  return user.user_metadata?.full_name || user.email || "";
+}
+
 export async function saveExpenseToSupabase(expense: Expense): Promise<string | null> {
   if (!isConfigured || !supabase) return null;
   try {

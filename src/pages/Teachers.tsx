@@ -12,7 +12,7 @@ import {
 } from "../lib/store";
 import { isConfigured } from "../lib/supabase";
 import { bdt, bnNum, todayISO, type Teacher, type TeacherClassRecord, type TeacherPayment, type Expense } from "../lib/demo";
-import { saveExpenseToSupabase, deleteExpenseFromSupabase } from "../lib/finance";
+import { saveExpenseToSupabase, deleteExpenseFromSupabase, fetchMyAdminProfileName } from "../lib/finance";
 import { Card, Empty, Badge, inputCls, btnPrimary, btnGhost } from "../components/ui";
 import { isAdminRole } from "../components/Layout";
 
@@ -270,9 +270,10 @@ export default function Teachers() {
       category: "teacher_payment", amount: pay.amount, date: pay.paid_at, method: pay.method,
       note: pay.note, receipt_no: pay.receipt_no, paid_to: selected.full_name, teacher_id: selected.id,
       // The mirrored expense counts under the admin who recorded the
-      // teacher payment, like an expense entered on the Expenses page.
+      // teacher payment, like an expense entered on the Expenses page —
+      // under their admin profile name.
       created_by: session?.user.id,
-      created_by_name: (session?.user.user_metadata as any)?.full_name || session?.user.email || undefined,
+      created_by_name: (await fetchMyAdminProfileName(session)) || undefined,
     };
     const expId = await saveExpenseToSupabase(expense);
     if (expId) {
